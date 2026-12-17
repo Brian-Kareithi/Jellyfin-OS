@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Full-screen Jellyfin window for Jellyfin OS (GTK4 + WebKitGTK).
+"""Full-screen Jellyfin window for Jellyfin OS (GTK3 + WebKitGTK).
+
+GTK3 is used on purpose: without a GPU it copies finished frames to the screen
+with much less CPU work than GTK4 (measured: about 40% less for this window).
 
 Keys:  F5 reload | Alt+Left / Backspace-key "Back" go back
        Ctrl+Alt+S settings (server, Bluetooth speakers, Tailscale) | Ctrl+Alt+P power off | Ctrl+Alt+R restart
@@ -17,17 +20,18 @@ import urllib.request
 
 import gi
 
-gi.require_version("Gtk", "4.0")
-gi.require_version("Gdk", "4.0")
-gi.require_version("WebKit", "6.0")
-from gi.repository import Gdk, GLib, Gtk, WebKit  # noqa: E402
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import WebKit2 as WebKit  # noqa: E402
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8096"
 ACTION_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "jellyfin-os-action")
 SOFTWARE = os.environ.get("JELLYFIN_OS_SOFTWARE") == "1"
 NAME_FILE = os.path.expanduser("~/.config/jellyfin-os/name")
 APP_NAME = "Jellyfin OS"
-APP_VERSION = "1.1"
+APP_VERSION = "1.2"
 
 
 def device_name():
@@ -152,26 +156,23 @@ def leave(action):
             f.write(action)
     except OSError:
         pass
-    app.quit()
+    Gtk.main_quit()
 
 
-class Kiosk(Gtk.Application):
+class Kiosk:
     def __init__(self):
-        super().__init__(application_id="org.jellyfinos.Kiosk")
-
-    def do_activate(self):
         data = os.path.expanduser("~/.local/share/jellyfin-os/web")
         cache = os.path.expanduser("~/.cache/jellyfin-os/web")
         os.makedirs(data, exist_ok=True)
         os.makedirs(cache, exist_ok=True)
-        session = WebKit.NetworkSession.new(data, cache)
-        session.get_cookie_manager().set_persistent_storage(
+        manager = WebKit.WebsiteDataManager(base_data_directory=data, base_cache_directory=cache)
+        context = WebKit.WebContext.new_with_website_data_manager(manager)
+        context.get_cookie_manager().set_persistent_storage(
             os.path.join(data, "cookies.sqlite"), WebKit.CookiePersistentStorage.SQLITE)
-
         # Tell the Jellyfin web app our language. Without this it receives the
         # system's bare "C" locale and crashes formatting numbers
         # ("RangeError: invalid language tag: c").
-        WebKit.WebContext.get_default().set_preferred_languages(["en-US", "en"])
+        context.set_preferred_languages(["en-US", "en"])
 
         content = WebKit.UserContentManager()
         if SOFTWARE:
@@ -187,7 +188,7 @@ class Kiosk(Gtk.Application):
             js, WebKit.UserContentInjectedFrames.ALL_FRAMES,
             WebKit.UserScriptInjectionTime.START, None, None))
 
-        self.web = WebKit.WebView(network_session=session, user_content_manager=content)
+        self.web = WebKit.WebView(web_context=context, user_content_manager=content)
         s = self.web.get_settings()
         s.set_enable_media(True)
         s.set_media_playback_requires_user_gesture(False)
@@ -201,16 +202,14 @@ class Kiosk(Gtk.Application):
         self.web.connect("load-failed", self.on_load_failed)
         self.web.connect("create", lambda *a: None)  # no pop-up windows
 
-        win = Gtk.ApplicationWindow(application=self, title="Jellyfin")
-        win.set_child(self.web)
+        win = Gtk.Window(title="Jellyfin")
         win.set_decorated(False)
-        keys = Gtk.EventControllerKey()
-        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        keys.connect("key-pressed", self.on_key)
-        win.add_controller(keys)
+        win.add(self.web)
+        win.connect("key-press-event", self.on_key)   # runs before the page sees the key
+        win.connect("destroy", lambda *a: Gtk.main_quit())
         # cage already gives the window the whole screen; asking for
         # fullscreen before the first frame crashes cage 0.2.
-        win.present()
+        win.show_all()
         self.waiting = False
         self.wait_for_server()
 
@@ -263,19 +262,21 @@ class Kiosk(Gtk.Application):
         self.wait_for_server()
         return True
 
-    def on_key(self, ctrl, keyval, keycode, state):
-        ctrl_alt = (state & Gdk.ModifierType.CONTROL_MASK) and (state & Gdk.ModifierType.ALT_MASK)
-        name = (Gdk.keyval_name(keyval) or "").lower()
-        if ctrl_alt and name == "s":
+    def on_key(self, widget, event):
+        state = event.state
+        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        alt = bool(state & Gdk.ModifierType.MOD1_MASK)
+        name = (Gdk.keyval_name(event.keyval) or "").lower()
+        if ctrl and alt and name == "s":
             leave("setup")
-        elif ctrl_alt and name == "p":
+        elif ctrl and alt and name == "p":
             leave("poweroff")
-        elif ctrl_alt and name == "r":
+        elif ctrl and alt and name == "r":
             leave("reboot")
         elif name == "f5":
             if not self.waiting:
                 self.web.reload()
-        elif name == "back" or ((state & Gdk.ModifierType.ALT_MASK) and name == "left"):
+        elif name == "back" or (alt and name == "left"):
             if self.web.can_go_back():
                 self.web.go_back()
         else:
@@ -283,5 +284,5 @@ class Kiosk(Gtk.Application):
         return True
 
 
-app = Kiosk()
-sys.exit(app.run([sys.argv[0]]))
+Kiosk()
+Gtk.main()

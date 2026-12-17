@@ -52,7 +52,7 @@ apt-get install -y -q --no-install-recommends \
   systemd-sysv systemd-resolved udev dbus dbus-user-session libpam-systemd sudo locales tzdata \
   network-manager ca-certificates curl iptables \
   cage libgl1-mesa-dri libegl-mesa0 libgles2 \
-  python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 \
+  python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 wlr-randr \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
   gstreamer1.0-libav gstreamer1.0-gl gstreamer1.0-pipewire gstreamer1.0-alsa \
   pipewire pipewire-pulse wireplumber alsa-utils libspa-0.2-modules pulseaudio-utils \
