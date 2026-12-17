@@ -1,0 +1,2 @@
+# This is a Linux project: keep LF line endings in the repository and on checkout.
+* text=auto eol=lf

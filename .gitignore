@@ -1,0 +1,21 @@
+# Build output
+/JellyfinOS.iso
+*.iso
+/work/
+WORK/
+
+# Build artifacts
+*.squashfs
+*.log
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors and OS cruft
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
