@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Full-screen Jellyfin window for Jellyfin OS (GTK4 + WebKitGTK).
+
+Keys:  F5 reload | Alt+Left / Backspace-key "Back" go back
+       Ctrl+Alt+S settings (server, Bluetooth speakers, Tailscale) | Ctrl+Alt+P power off | Ctrl+Alt+R restart
+"""
+import json
+import os
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("WebKit", "6.0")
+from gi.repository import Gdk, GLib, Gtk, WebKit  # noqa: E402
+
+URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8096"
+ACTION_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "jellyfin-os-action")
+SOFTWARE = os.environ.get("JELLYFIN_OS_SOFTWARE") == "1"
+NAME_FILE = os.path.expanduser("~/.config/jellyfin-os/name")
+APP_NAME = "Jellyfin OS"
+APP_VERSION = "1.1"
+
+
+def device_name():
+    try:
+        with open(NAME_FILE) as f:
+            name = f.read().strip()
+            if name:
+                return name
+    except OSError:
+        pass
+    return "Jellyfin OS"
+
+
+# Jellyfin identifies every client by the "Device" and "Client" fields of the
+# Authorization header that its web app sends. WebKit makes the web app say
+# "Safari", so rewrite those fields before each request leaves this window.
+IDENTITY_JS = """
+(function () {
+  var DEVICE = %(device)s, CLIENT = %(client)s, VERSION = %(version)s;
+  var AUTH = ['authorization', 'x-emby-authorization'];
+  function fix(v) {
+    if (typeof v !== 'string' || v.indexOf('MediaBrowser') === -1) return v;
+    return v.replace(/Device="[^"]*"/, 'Device="' + encodeURIComponent(DEVICE) + '"')
+            .replace(/Client="[^"]*"/, 'Client="' + CLIENT + '"')
+            .replace(/Version="[^"]*"/, 'Version="' + VERSION + '"');
+  }
+  function isAuth(k) { return AUTH.indexOf(String(k).toLowerCase()) !== -1; }
+  var setHeader = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
+    return setHeader.call(this, k, isAuth(k) ? fix(v) : v);
+  };
+  var origFetch = window.fetch;
+  window.fetch = function (input, init) {
+    try {
+      if (init && init.headers) {
+        var h = new Headers(init.headers);
+        AUTH.forEach(function (k) { if (h.has(k)) h.set(k, fix(h.get(k))); });
+        init = Object.assign({}, init, { headers: h });
+      } else if (input instanceof Request) {
+        var rh = new Headers(input.headers), changed = false;
+        AUTH.forEach(function (k) { if (rh.has(k)) { rh.set(k, fix(rh.get(k))); changed = true; } });
+        if (changed) input = new Request(input, { headers: rh });
+      }
+    } catch (e) {}
+    return origFetch.call(this, input, init);
+  };
+})();
+"""
+
+LOADING_PAGE = """<!doctype html><html><head><meta charset="utf-8"><style>
+ html,body{margin:0;height:100%;background:#101010;color:#eee;font-family:"Noto Sans",sans-serif;
+   display:flex;align-items:center;justify-content:center;overflow:hidden}
+ .box{text-align:center;max-width:1000px;padding:40px}
+ .logo{font-size:64px;font-weight:700;background:linear-gradient(90deg,#aa5cc3,#00a4dc);
+   -webkit-background-clip:text;background-clip:text;color:transparent}
+ .spin{width:44px;height:44px;margin:48px auto 28px;border:5px solid #2a2a2a;border-top-color:#00a4dc;
+   border-radius:50%;animation:s 1s linear infinite}
+ @keyframes s{to{transform:rotate(360deg)}}
+ #status{font-size:28px;color:#ddd}
+ #detail{font-size:20px;color:#888;margin-top:14px;min-height:28px}
+ .keys{position:fixed;bottom:28px;left:0;right:0;text-align:center;font-size:18px;color:#555}
+</style></head><body><div class="box">
+<div class="logo">Jellyfin OS</div><div class="spin"></div>
+<div id="status">Starting up&hellip;</div><div id="detail"></div></div>
+<div class="keys">Ctrl+Alt+S: settings &nbsp;&middot;&nbsp; Ctrl+Alt+P: power off</div>
+<script>function setStatus(s,d){document.getElementById('status').textContent=s;
+document.getElementById('detail').textContent=d||'';}</script></body></html>"""
+
+
+# Without a GPU every pixel is drawn by the CPU. Blur effects, transitions and
+# animations in the Jellyfin web app are the most expensive things to draw, so
+# switch them off in software mode.
+FAST_CSS = """
+*, *::before, *::after {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  transition-duration: 0s !important; transition-delay: 0s !important;
+  animation-duration: 0s !important; animation-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+"""
+
+
+def network_up():
+    """True once there is a default route (cable plugged in, DHCP done)."""
+    try:
+        with open("/proc/net/route") as f:
+            return any(line.split()[1] == "00000000" for line in f.readlines()[1:])
+    except (OSError, IndexError):
+        return True
+
+
+def tailscale_state():
+    """None if Tailscale isn't set up, else its state (Running, Starting, NeedsLogin...)."""
+    ts = "/usr/local/bin/tailscale"
+    if not os.path.exists(ts):
+        return None
+    try:
+        out = subprocess.run([ts, "status", "--json"], capture_output=True, timeout=3).stdout
+        return json.loads(out or b"{}").get("BackendState") or "Starting"
+    except (subprocess.SubprocessError, ValueError, OSError):
+        return "Starting"
+
+
+def server_up():
+    """True as soon as anything answers at the Jellyfin address."""
+    probe = URL.rstrip("/") + "/System/Info/Public"
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE   # only checking that it answers
+    try:
+        urllib.request.urlopen(probe, timeout=4, context=ctx).close()
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+
+
+def leave(action):
+    try:
+        with open(ACTION_FILE, "w") as f:
+            f.write(action)
+    except OSError:
+        pass
+    app.quit()
+
+
+class Kiosk(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.jellyfinos.Kiosk")
+
+    def do_activate(self):
+        data = os.path.expanduser("~/.local/share/jellyfin-os/web")
+        cache = os.path.expanduser("~/.cache/jellyfin-os/web")
+        os.makedirs(data, exist_ok=True)
+        os.makedirs(cache, exist_ok=True)
+        session = WebKit.NetworkSession.new(data, cache)
+        session.get_cookie_manager().set_persistent_storage(
+            os.path.join(data, "cookies.sqlite"), WebKit.CookiePersistentStorage.SQLITE)
+
+        # Tell the Jellyfin web app our language. Without this it receives the
+        # system's bare "C" locale and crashes formatting numbers
+        # ("RangeError: invalid language tag: c").
+        WebKit.WebContext.get_default().set_preferred_languages(["en-US", "en"])
+
+        content = WebKit.UserContentManager()
+        if SOFTWARE:
+            u = urllib.parse.urlparse(URL)
+            origin = f"{u.scheme}://{u.hostname}/*"   # WebKit patterns take no port
+            content.add_style_sheet(WebKit.UserStyleSheet.new(
+                FAST_CSS, WebKit.UserContentInjectedFrames.ALL_FRAMES,
+                WebKit.UserStyleLevel.USER, [origin], None))
+        js = IDENTITY_JS % {"device": json.dumps(device_name()),
+                            "client": json.dumps(APP_NAME),
+                            "version": json.dumps(APP_VERSION)}
+        content.add_script(WebKit.UserScript.new(
+            js, WebKit.UserContentInjectedFrames.ALL_FRAMES,
+            WebKit.UserScriptInjectionTime.START, None, None))
+
+        self.web = WebKit.WebView(network_session=session, user_content_manager=content)
+        s = self.web.get_settings()
+        s.set_enable_media(True)
+        s.set_media_playback_requires_user_gesture(False)
+        s.set_enable_developer_extras(False)
+        s.set_enable_write_console_messages_to_stdout(True)   # goes to the error log
+        s.set_enable_smooth_scrolling(not SOFTWARE)
+        if SOFTWARE:
+            s.set_hardware_acceleration_policy(WebKit.HardwareAccelerationPolicy.NEVER)
+            s.set_enable_webgl(False)
+
+        self.web.connect("load-failed", self.on_load_failed)
+        self.web.connect("create", lambda *a: None)  # no pop-up windows
+
+        win = Gtk.ApplicationWindow(application=self, title="Jellyfin")
+        win.set_child(self.web)
+        win.set_decorated(False)
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key)
+        win.add_controller(keys)
+        # cage already gives the window the whole screen; asking for
+        # fullscreen before the first frame crashes cage 0.2.
+        win.present()
+        self.waiting = False
+        self.wait_for_server()
+
+    # --- loading screen: wait for network, Tailscale and the server ---------
+    def wait_for_server(self):
+        if self.waiting:
+            return
+        self.waiting = True
+        self.web.load_html(LOADING_PAGE, "about:blank")
+        threading.Thread(target=self._wait_loop, daemon=True).start()
+
+    def _wait_loop(self):
+        host = urllib.parse.urlparse(URL).hostname or URL
+        started = time.monotonic()
+        while True:
+            if server_up():
+                GLib.idle_add(self._open_server)
+                return
+            ts = tailscale_state()
+            if not network_up():
+                status, detail = "Waiting for network\u2026", "Check that the network cable is plugged in."
+            elif ts in ("Starting", "NoState"):
+                status, detail = "Connecting to Tailscale\u2026", ""
+            elif ts == "NeedsLogin":
+                status, detail = ("Connecting to your Jellyfin server\u2026",
+                                  "Tailscale is logged out. Press Ctrl+Alt+S to log in again.")
+            else:
+                status, detail = "Connecting to your Jellyfin server\u2026", host
+            if time.monotonic() - started > 45 and network_up() and ts not in ("Starting", "NoState"):
+                detail = f"Still waiting. Is your server switched on? ({host})"
+            GLib.idle_add(self._set_status, status, detail)
+            time.sleep(2)
+
+    def _set_status(self, status, detail):
+        if self.waiting:
+            js = f"window.setStatus && setStatus({json.dumps(status)}, {json.dumps(detail)})"
+            self.web.evaluate_javascript(js, -1, None, None, None, None, None)
+        return False
+
+    def _open_server(self):
+        self.waiting = False
+        self.web.load_uri(URL)
+        return False
+
+    def on_load_failed(self, web, event, uri, error):
+        # Ignore cancelled loads (navigating away, downloads, etc.)
+        if error.code in (302, 102, 204) or self.waiting:
+            return False
+        # Server went away: back to the loading screen until it answers again
+        self.wait_for_server()
+        return True
+
+    def on_key(self, ctrl, keyval, keycode, state):
+        ctrl_alt = (state & Gdk.ModifierType.CONTROL_MASK) and (state & Gdk.ModifierType.ALT_MASK)
+        name = (Gdk.keyval_name(keyval) or "").lower()
+        if ctrl_alt and name == "s":
+            leave("setup")
+        elif ctrl_alt and name == "p":
+            leave("poweroff")
+        elif ctrl_alt and name == "r":
+            leave("reboot")
+        elif name == "f5":
+            if not self.waiting:
+                self.web.reload()
+        elif name == "back" or ((state & Gdk.ModifierType.ALT_MASK) and name == "left"):
+            if self.web.can_go_back():
+                self.web.go_back()
+        else:
+            return False
+        return True
+
+
+app = Kiosk()
+sys.exit(app.run([sys.argv[0]]))
