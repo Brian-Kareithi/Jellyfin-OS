@@ -358,53 +358,117 @@ def leave(action):
 # network status, volume, and shortcuts to the settings. Hidden the rest of the
 # time, so it never covers Jellyfin or costs drawing work while you watch.
 PANEL_CSS = b"""
-@define-color jfos_bg #15151b;
-@define-color jfos_surface #1e1e29;
-@define-color jfos_line #2a2a37;
+@define-color jfos_bg #0f1016;
+@define-color jfos_surface #171923;
+@define-color jfos_surface_hi #1e2131;
+@define-color jfos_line #262a3b;
 @define-color jfos_blue #00a4dc;
+@define-color jfos_blue_soft #7fd4f5;
 @define-color jfos_violet #aa5cc3;
-@define-color jfos_text #f4f4f7;
-@define-color jfos_dim #9a9aa8;
-@define-color jfos_faint #5e5e6c;
+@define-color jfos_text #f3f4f8;
+@define-color jfos_dim #9aa1b8;
+@define-color jfos_faint #666d84;
 @define-color jfos_danger #e5484d;
+@define-color jfos_danger_soft #ff9a9d;
 
 #jfos-panel { background-color: @jfos_bg; }
-#jfos-panel box.stripe { background-image: linear-gradient(to bottom, @jfos_violet, @jfos_blue); }
+#jfos-panel box.stripe {
+    background-image: linear-gradient(to bottom, @jfos_violet 0%, @jfos_blue 100%);
+}
 
 #jfos-panel label { color: @jfos_text; font-family: "Noto Sans", sans-serif; font-size: 14px; }
-#jfos-panel label.time { font-size: 34px; font-weight: 300; color: #ffffff; }
+#jfos-panel label.time { font-size: 38px; font-weight: 300; color: #ffffff; }
 #jfos-panel label.date { font-size: 13px; color: @jfos_dim; }
-#jfos-panel label.head { font-size: 13px; font-weight: 600; color: #c7c7d4; }
+#jfos-panel label.head { font-size: 12px; font-weight: 600; letter-spacing: 0.5px; color: @jfos_dim; }
 #jfos-panel label.dim { font-size: 13px; color: @jfos_dim; }
-#jfos-panel label.faint { font-size: 12px; color: @jfos_faint; }
-#jfos-panel label.value { font-size: 13px; font-weight: 600; }
-#jfos-panel label.status-good { color: @jfos_blue; }
-#jfos-panel label.status-neutral { color: @jfos_dim; }
-#jfos-panel label.status-bad { color: @jfos_danger; }
+#jfos-panel label.faint { font-size: 11px; color: @jfos_faint; }
 
-#jfos-panel box.card { background-color: @jfos_surface; border-radius: 10px; padding: 12px 14px; }
+#jfos-panel box.card {
+    background-color: @jfos_surface;
+    border: 1px solid @jfos_line;
+    border-radius: 12px;
+    padding: 14px;
+}
+
+#jfos-panel box.badge {
+    background-color: #1f2233;
+    border: 1px solid #2b3045;
+    border-radius: 10px;
+    padding: 2px 9px;
+}
+#jfos-panel box.badge box.dot {
+    background-color: @jfos_faint;
+    border-radius: 3px;
+    min-width: 6px;
+    min-height: 6px;
+}
+#jfos-panel box.badge label.value { font-size: 12px; font-weight: 600; color: @jfos_dim; }
+#jfos-panel box.badge.status-good box.dot { background-color: @jfos_blue; }
+#jfos-panel box.badge.status-good label.value { color: @jfos_blue_soft; }
+#jfos-panel box.badge.status-bad box.dot { background-color: @jfos_danger; }
+#jfos-panel box.badge.status-bad label.value { color: @jfos_danger_soft; }
 
 #jfos-panel separator.divider { background-color: @jfos_line; min-height: 1px; }
 
-#jfos-panel button { background-image: none; background-color: #27272f; border: none;
-                     box-shadow: none; text-shadow: none; padding: 9px 12px; border-radius: 8px; }
-#jfos-panel box.card button { background-color: #2a2a35; }
-#jfos-panel button label { color: #eeeeee; font-size: 14px; font-weight: 500; }
-#jfos-panel button:hover, #jfos-panel button:focus { background-color: @jfos_blue; }
-#jfos-panel button:hover label, #jfos-panel button:focus label { color: #10101a; }
-#jfos-panel button.vol-btn { padding: 6px; min-width: 18px; border-radius: 18px; }
-#jfos-panel button.danger { background-color: #2b2024; }
-#jfos-panel button.danger label { color: #f0a0a3; }
-#jfos-panel button.danger:hover, #jfos-panel button.danger:focus { background-color: @jfos_danger; }
+#jfos-panel button {
+    background-image: none;
+    background-color: @jfos_surface_hi;
+    border: 1px solid @jfos_line;
+    box-shadow: none;
+    text-shadow: none;
+    padding: 9px 12px;
+    border-radius: 9px;
+}
+#jfos-panel button label { color: @jfos_text; font-size: 13px; font-weight: 500; }
+#jfos-panel button:hover, #jfos-panel button:focus {
+    background-color: @jfos_blue;
+    border-color: @jfos_blue;
+}
+#jfos-panel button:hover label, #jfos-panel button:focus label { color: #071018; }
+#jfos-panel button:active { background-color: #008bbd; border-color: #008bbd; }
+
+#jfos-panel button.vol-btn { padding: 0; min-width: 30px; min-height: 30px; border-radius: 15px; }
+#jfos-panel button.vol-btn label { font-size: 18px; font-weight: 600; }
+#jfos-panel button.danger { background-color: #221a21; border-color: #3b242d; }
+#jfos-panel button.danger label { color: @jfos_danger_soft; }
+#jfos-panel button.danger:hover, #jfos-panel button.danger:focus {
+    background-color: @jfos_danger;
+    border-color: @jfos_danger;
+}
 #jfos-panel button.danger:hover label, #jfos-panel button.danger:focus label { color: #ffffff; }
 
-#jfos-panel scale trough { background-image: none; background-color: #2a2a35; min-height: 6px;
-                           border-radius: 3px; border: none; }
-#jfos-panel scale highlight { background-image: none; background-color: @jfos_blue; border-radius: 3px; border: none; }
-#jfos-panel scale slider { background-image: none; background-color: #ffffff; min-width: 16px;
-                           min-height: 16px; border-radius: 8px; border: none; box-shadow: none; }
-#jfos-osd { background-color: rgba(21, 21, 27, 0.92); color: #ffffff; font-family: "Noto Sans", sans-serif;
-            font-size: 22px; padding: 14px 22px; border-radius: 10px; border: 1px solid @jfos_blue; }
+#jfos-panel scale trough {
+    background-image: none;
+    background-color: #262a3b;
+    min-height: 5px;
+    border-radius: 2px;
+    border: none;
+}
+#jfos-panel scale highlight {
+    background-image: none;
+    background-color: @jfos_blue;
+    border-radius: 2px;
+    border: none;
+}
+#jfos-panel scale slider {
+    background-image: none;
+    background-color: #ffffff;
+    min-width: 16px;
+    min-height: 16px;
+    border-radius: 8px;
+    border: none;
+    box-shadow: none;
+}
+#jfos-osd {
+    background-color: rgba(15, 16, 22, 0.94);
+    color: #ffffff;
+    font-family: "Noto Sans", sans-serif;
+    font-size: 20px;
+    font-weight: 600;
+    padding: 12px 20px;
+    border-radius: 12px;
+    border: 1px solid @jfos_blue;
+}
 """
 SINK = "@DEFAULT_AUDIO_SINK@"
 
@@ -473,6 +537,32 @@ def tailscale_status():
     return label, "", "neutral"
 
 
+class StatusBadge:
+    """A small rounded pill showing a live value with a colored status dot."""
+
+    def __init__(self):
+        self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.box.set_valign(Gtk.Align.CENTER)
+        ctx = self.box.get_style_context()
+        ctx.add_class("badge")
+        ctx.add_class("status-neutral")
+        self.dot = Gtk.Box()
+        self.dot.set_size_request(6, 6)
+        self.dot.set_valign(Gtk.Align.CENTER)
+        self.dot.get_style_context().add_class("dot")
+        self.box.pack_start(self.dot, False, False, 0)
+        self.label = Gtk.Label(label="")
+        self.label.get_style_context().add_class("value")
+        self.box.pack_start(self.label, False, False, 0)
+
+    def set_status(self, text, state="neutral"):
+        self.label.set_text(text)
+        ctx = self.box.get_style_context()
+        for s in ("good", "neutral", "bad"):
+            ctx.remove_class(f"status-{s}")
+        ctx.add_class(f"status-{state}")
+
+
 class QuickPanel:
     def __init__(self, kiosk, overlay):
         self.k = kiosk
@@ -480,6 +570,7 @@ class QuickPanel:
         self.updating = False
         self.timer = None
         self.osd_timer = None
+        self._leave_id = None
         css = Gtk.CssProvider()
         css.load_from_data(PANEL_CSS)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
@@ -487,7 +578,7 @@ class QuickPanel:
 
         # A thin strip along the right edge: touching it with the mouse opens the panel
         edge = Gtk.EventBox()
-        edge.set_size_request(4, -1)
+        edge.set_size_request(6, -1)
         edge.set_halign(Gtk.Align.END)
         edge.set_valign(Gtk.Align.FILL)
         edge.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
@@ -497,7 +588,7 @@ class QuickPanel:
 
         self.panel = Gtk.EventBox()
         self.panel.set_name("jfos-panel")
-        self.panel.set_size_request(360, -1)
+        self.panel.set_size_request(380, -1)
         self.panel.set_halign(Gtk.Align.END)
         self.panel.set_valign(Gtk.Align.FILL)
         self.panel.set_no_show_all(True)
@@ -506,37 +597,39 @@ class QuickPanel:
         self.panel.connect("enter-notify-event", self.on_enter)
 
         # A thin violet-to-blue stripe (Jellyfin's own two brand colors) marks
-        # the panel's edge; a flat surface step tells the cards apart from it
-        # \u2014 flat color reads better than a soft drop shadow on a TV screen.
+        # the panel's edge; a flat surface with a subtle border tells the cards
+        # apart from it - flat color reads better than a soft drop shadow on TV.
         outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         stripe = Gtk.Box()
-        stripe.set_size_request(4, -1)
+        stripe.set_size_request(5, -1)
         stripe.get_style_context().add_class("stripe")
         outer.pack_start(stripe, False, False, 0)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        box.set_margin_top(20)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_margin_top(22)
         box.set_margin_bottom(18)
-        box.set_margin_start(16)
+        box.set_margin_start(18)
         box.set_margin_end(20)
         outer.pack_start(box, True, True, 0)
         self.panel.add(outer)
 
-        self.time = self._label(box, "", "time")
-        self.date = self._label(box, "", "date")
+        header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.pack_start(header, False, False, 0)
+        self.time = self._label(header, "", "time")
+        self.date = self._label(header, "", "date")
 
         # Network: wired/Wi-Fi status above Tailscale status, in one card
-        net_card = self._card(box)
-        self.net_value = self._header_row(net_card, "Network")
+        net_card = self._card(box, spacing=4)
+        self.net_value = self._badge_row(net_card, "Network")
         self.net_detail = self._label(net_card, "", "dim")
-        self.ts_value = self._header_row(net_card, "Tailscale", top=10)
+        self.ts_value = self._badge_row(net_card, "Tailscale", top=10)
         self.ts_detail = self._label(net_card, "", "dim")
-        self._button(net_card, "Network and Tailscale settings", lambda b: leave("setup:network"), top=10)
+        self._button(net_card, "Network & Tailscale settings", lambda b: leave("setup:network"), top=10)
 
         # Volume: the live level sits in the header, next to the output name
-        vol_card = self._card(box)
-        self.vol_value = self._header_row(vol_card, "Volume")
+        vol_card = self._card(box, spacing=4)
+        self.vol_value = self._badge_row(vol_card, "Volume")
         self.out = self._label(vol_card, "", "dim")
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         row.set_margin_top(10)
         self._button(row, "\u2212", lambda b: self.volume_step(-5), expand=False, css_class="vol-btn")
         self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
@@ -546,7 +639,7 @@ class QuickPanel:
         row.pack_start(self.scale, True, True, 0)
         self._button(row, "+", lambda b: self.volume_step(5), expand=False, css_class="vol-btn")
         vol_card.pack_start(row, False, False, 0)
-        self.mute_btn = self._button(vol_card, "Mute", lambda b: self.toggle_mute(), top=8)
+        self.mute_btn = self._button(vol_card, "Mute", lambda b: self.toggle_mute(), top=10)
 
         # Jellyfin OS: settings and the other quick actions
         app_card = self._card(box, spacing=8)
@@ -559,14 +652,19 @@ class QuickPanel:
         divider.get_style_context().add_class("divider")
         box.pack_start(divider, False, False, 2)
         row3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
-        self.restart_btn = self._button(row3, "Restart", lambda b: self.confirm(b, "restart", "reboot"), danger=True)
-        self.power_btn = self._button(row3, "Shut down", lambda b: self.confirm(b, "shut down", "poweroff"), danger=True)
+        self.restart_btn = self._button(row3, "Restart", lambda b: self.confirm(b, "restart", "reboot"),
+                                        danger=True, align=0.5)
+        self.power_btn = self._button(row3, "Shut down", lambda b: self.confirm(b, "shut down", "poweroff"),
+                                      danger=True, align=0.5)
         box.pack_start(row3, False, False, 0)
 
         spacer = Gtk.Box()
         box.pack_start(spacer, True, True, 0)
         self._label(box, "F12 or the right edge opens this panel. Esc closes it.", "faint")
-        box.show_all()
+
+        # Show the whole tree now, but leave the panel itself hidden until show():
+        # the panel has no_show_all set, so win.show_all() leaves it closed.
+        outer.show_all()
         overlay.add_overlay(self.panel)
 
         # Small "Volume 45%" bubble for the keyboard / remote volume keys
@@ -597,34 +695,27 @@ class QuickPanel:
         box.pack_start(card, False, False, 0)
         return card
 
-    def _header_row(self, card, title, top=0):
-        """A card row with a title on the left and a live status value on the right."""
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+    def _badge_row(self, card, title, top=0):
+        """A card row with a title on the left and a live status pill on the right."""
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         if top:
             row.set_margin_top(top)
         head = Gtk.Label(label=title)
         head.set_xalign(0)
         head.get_style_context().add_class("head")
         row.pack_start(head, True, True, 0)
-        value = Gtk.Label(label="")
-        value.set_xalign(1)
-        value.get_style_context().add_class("value")
-        value.get_style_context().add_class("status-neutral")
-        row.pack_start(value, False, False, 0)
+        badge = StatusBadge()
+        row.pack_start(badge.box, False, False, 0)
         card.pack_start(row, False, False, 0)
-        return value
+        return badge
 
-    def _set_status(self, label, text, state="neutral"):
-        label.set_text(text)
-        ctx = label.get_style_context()
-        for s in ("good", "neutral", "bad"):
-            ctx.remove_class(f"status-{s}")
-        ctx.add_class(f"status-{state}")
+    def _set_status(self, badge, text, state="neutral"):
+        badge.set_status(text, state)
 
-    def _button(self, box, text, cb, expand=True, danger=False, top=0, css_class=None):
+    def _button(self, box, text, cb, expand=True, danger=False, top=0, css_class=None, align=None):
         b = Gtk.Button(label=text)
         if expand:
-            b.get_child().set_xalign(0)
+            b.get_child().set_xalign(0 if align is None else align)
         if danger:
             b.get_style_context().add_class("danger")
         if css_class:
@@ -645,6 +736,9 @@ class QuickPanel:
     def show(self, focus=False):
         if self.visible:
             return
+        if self._leave_id:
+            GLib.source_remove(self._leave_id)
+            self._leave_id = None
         self.visible = True
         self.panel.show()
         self.refresh()
@@ -653,6 +747,9 @@ class QuickPanel:
             self.first.grab_focus()
 
     def hide(self):
+        if self._leave_id:
+            GLib.source_remove(self._leave_id)
+            self._leave_id = None
         if not self.visible:
             return
         self.visible = False
@@ -666,17 +763,21 @@ class QuickPanel:
         self.k.web.grab_focus()
 
     def on_leave(self, w, ev):
-        if ev.detail != Gdk.NotifyType.INFERIOR:          # really left the panel
-            self._leave_id = GLib.timeout_add(700, self._leave_timeout)
+        if ev.detail == Gdk.NotifyType.INFERIOR:          # moved into a child widget
+            return
+        if self._leave_id:
+            GLib.source_remove(self._leave_id)
+        self._leave_id = GLib.timeout_add(700, self._leave_timeout)
 
     def on_enter(self, w, ev):
-        if getattr(self, "_leave_id", None):
+        if self._leave_id:
             GLib.source_remove(self._leave_id)
             self._leave_id = None
 
     def _leave_timeout(self):
         self._leave_id = None
-        self.hide()
+        if self.visible:
+            self.hide()
         return False
 
     def confirm(self, btn, text, action):
