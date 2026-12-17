@@ -10,7 +10,7 @@ Turn a PC into a TV-ready media box: no desktop, no login screen, no remote cont
 [![Base](https://img.shields.io/badge/base-Ubuntu%2026.04%20LTS-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](#good-to-know)
 [![Architecture](https://img.shields.io/badge/arch-amd64-555?style=for-the-badge)](#good-to-know)
 
-[Download](#download--install) · [Features](#features) · [Build from source](#building-from-source) · [Project layout](#project-layout) · [User guide](USER-GUIDE.txt)
+[Download](#download--install) · [Features](#features) · [What's new in 1.2](#whats-new-in-12) · [Build from source](#building-from-source) · [Project layout](#project-layout) · [User guide](USER-GUIDE.txt)
 
 </div>
 
@@ -23,10 +23,19 @@ Jellyfin OS is **Ubuntu 26.04 LTS with no desktop**. It logs in automatically on
 ```text
 power on → GRUB → Linux → auto-login (user "jellyfin", tty1)
         → jellyfin-session → cage (single-app Wayland compositor)
-        → jellyfin-kiosk (GTK4 + WebKitGTK window showing your Jellyfin server)
+        → jellyfin-screen (sets the resolution)
+        → jellyfin-kiosk (GTK 3 + WebKit2 window showing your Jellyfin server)
 ```
 
-If the computer has no working GPU driver (like the HP 268 Pro's Zhaoxin C-960 graphics), `jellyfin-session` automatically switches everything to CPU (software) drawing and the kiosk applies lightweight styles, so the same image works on machines with or without GPU acceleration.
+If the computer has no working GPU driver (like the HP 268 Pro's Zhaoxin C-960 graphics), `jellyfin-session` switches everything to CPU (software) drawing. Measured on a scrolling Jellyfin-like page, the CPU work per scroll is: **GTK 4 at 1080p 10.8 s, GTK 3 at 1080p 9.0 s, GTK 3 at 720p 5.5 s**. That is why the window uses GTK 3 and the screen defaults to 720p without a GPU.
+
+## What's new in 1.2
+
+- **GTK 3 window** — `jellyfin-kiosk` moved from GTK 4 / WebKitGTK 6.0 to GTK 3 / WebKit2GTK 4.1. Without a GPU, GTK 4 spent more CPU time copying each finished frame to the screen than WebKit spent drawing it; GTK 3 does that copy much more cheaply (about 40% less CPU for this window in measurements). Nothing visible changed: saving your login, keyboard shortcuts (still caught before the Jellyfin page sees them), startup/shutdown, the loading screen, "Jellyfin OS" / TV name reporting, the `en-US` language fix and the blur/animation removal all work as before.
+- **New `jellyfin-screen`** — sets the display resolution before Jellyfin opens. It reads your setting (`720p`, `900p`, `1080p` or `native`), asks the screen which modes it supports, and switches while keeping the current refresh rate (usually 60 Hz). If the screen doesn't offer that mode, it leaves the display alone instead of risking a black screen. With no setting, it picks 720p without a GPU and the screen's own resolution with one.
+- **New Screen resolution menu item** — `Ctrl+Alt+S` → *Screen resolution* lists the four options with a short explanation of the trade-off. The choice is saved and applies the next time the Jellyfin screen opens — for example when you choose *Back to Jellyfin*.
+- **Package changes** — `build.sh` drops `gir1.2-gtk-4.0` and `gir1.2-webkit-6.0`, and adds `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1` and `wlr-randr` (the tool `jellyfin-screen` uses to change the resolution).
+- **Docs** — the README and user guide are updated for 1.2, including the measurements above.
 
 ## Features
 
@@ -34,11 +43,12 @@ If the computer has no working GPU driver (like the HP 268 Pro's Zhaoxin C-960 g
 - **Smart loading screen** — waits for network → Tailscale → your Jellyfin server, then opens the app the moment the server answers. If the server goes away, it goes back to waiting.
 - **Native client identity** — reports itself to Jellyfin as **Jellyfin OS** with your own TV name (e.g. "Living Room TV") instead of "Safari", and forces the `en-US` locale so the web app behaves.
 - **Server auto-discovery** — finds Jellyfin servers on your LAN using Jellyfin's UDP discovery protocol (port 7359); or type an address by hand.
-- **Settings menu** (`Ctrl+Alt+S`) — change server, name the TV, manage Bluetooth speakers, set up Tailscale, read the error log, install to disk, or shut down.
+- **Screen resolution control** — defaults to 720p on machines without a GPU (less than half the pixels of 1080p, smoother scrolling), native on machines with one. Pick 720p, 900p, 1080p or native in the settings menu; if the screen doesn't support a mode, it is left untouched.
+- **Settings menu** (`Ctrl+Alt+S`) — change server, choose the screen resolution, name the TV, manage Bluetooth speakers, set up Tailscale, read the error log, install to disk, or shut down.
 - **Bluetooth speakers** — pair, connect, forget, and switch output back to HDMI. Paired speakers reconnect automatically on every boot.
 - **Tailscale VPN** — downloaded on first use, logs in with a QR code, then connects by itself on every start.
 - **Internal-disk installer** — copies the live system to the SSD with a GPT layout that boots on both **BIOS and UEFI** machines, and keeps the server, Bluetooth and Tailscale setup you made from the USB stick.
-- **Software-rendering fallback** — CPU drawing with multiple painting threads and animations/blur disabled when there is no GPU driver, so even uncertified hardware stays usable.
+- **Software-rendering fallback** — lightweight GTK 3 window, CPU painting with multiple threads, and animations/blur disabled when there is no GPU driver, so even uncertified hardware stays usable.
 - **Keyboard-first controls** — `F5` reload, `Alt+←` back, `Ctrl+Alt+S` settings, `Ctrl+Alt+P` power off, `Ctrl+Alt+R` restart.
 
 ## Download & install
@@ -47,7 +57,7 @@ Grab the ready-made image from the [**latest release**](https://github.com/Brian
 
 | File | What it is |
 |---|---|
-| `JellyfinOS.iso` | Bootable hybrid ISO (BIOS + UEFI), about 680 MB |
+| `JellyfinOS.iso` | Bootable hybrid ISO (BIOS + UEFI) for Jellyfin OS 1.2, about 677 MB |
 | `JellyfinOS.iso.sha256` | SHA-256 checksum for verifying the download |
 
 ### 1. Flash a USB stick (4 GB or more — it will be erased)
@@ -107,6 +117,7 @@ When the installer finishes, press Enter. When the screen goes black, remove the
 ### Settings menu (`Ctrl+Alt+S`)
 
 - **Change Jellyfin server** — pick another discovered server or type an address.
+- **Screen resolution** — 720p (default without a graphics card, smoothest), 900p, 1080p (sharpest, slower) or the screen's own resolution. Saved immediately and applied the next time the Jellyfin screen opens.
 - **TV name** — the name your phone shows when casting and in your server's device list (instead of "Safari"). Up to 40 characters.
 - **Bluetooth speakers** — pair a new speaker (put it in pairing mode, then pick it from the list), connect/forget paired speakers, or switch playback back to the TV / HDMI output. Paired speakers reconnect on their own whenever they are switched on. Many desktop PCs have no built-in Bluetooth — plug in a USB Bluetooth adapter if the menu reports none.
 - **Tailscale VPN** — the first time, it downloads Tailscale from `pkgs.tailscale.com`, then shows a QR code to scan with your phone. After that it connects automatically at every boot.
@@ -116,11 +127,19 @@ When the installer finishes, press Enter. When the screen goes black, remove the
 
 ## Performance on machines without a GPU
 
-Jellyfin OS already does the heavy lifting in software mode:
+The HP 268 Pro's built-in Zhaoxin graphics have no Linux driver, so the processor draws the whole screen and decodes all video. Jellyfin OS already:
 
-- draws web pages with up to 4 CPU painting threads (`WEBKIT_SKIA_CPU_PAINTING_THREADS`),
-- disables blur effects, transitions and animations in the Jellyfin web app (`FAST_CSS`),
-- disables WebGL and hardware acceleration inside WebKit.
+- **runs the screen at 720p by default** (less than half the pixels of 1080p; your TV scales it up) — change it in `Ctrl+Alt+S` → *Screen resolution*,
+- **uses GTK 3**, which copies finished frames to the screen much more cheaply than GTK 4,
+- **turns off blur effects and animations** (`FAST_CSS`) and draws web pages with up to 4 CPU cores.
+
+Measured on a scrolling Jellyfin-like page, the CPU work per scroll is:
+
+| Setup | CPU work per scroll |
+|---|---|
+| GTK 4, 1080p | 10.8 s |
+| GTK 3, 1080p | 9.0 s |
+| GTK 3, 720p | 5.5 s |
 
 You can help further **from Jellyfin's own settings on the TV**:
 
@@ -156,7 +175,7 @@ sudo WORK=/mnt/fast/work OUT=/mnt/fast/JellyfinOS.iso ./build.sh
 
 ### What the build does
 
-1. `debootstrap`s a minimal Ubuntu 26.04 LTS (`resolute`) amd64 system and installs the kernel, firmware, NetworkManager, Bluetooth/audio stack, `cage`, Python 3 + GTK4 + WebKitGTK 6.0, GStreamer plugins, `whiptail` and installer tools.
+1. `debootstrap`s a minimal Ubuntu 26.04 LTS (`resolute`) amd64 system and installs the kernel, firmware, NetworkManager, Bluetooth/audio stack, `cage`, Python 3 + GTK 3 + WebKit2GTK 4.1, `wlr-randr`, GStreamer plugins, `whiptail` and installer tools.
 2. Copies the [`overlay/`](overlay) tree into the root filesystem, installs [`files/skel-bash_profile`](files/skel-bash_profile) as `/etc/skel/.bash_profile`, and fixes permissions.
 3. Creates the passwordless `jellyfin` user (groups `video`, `render`, `audio`, `input`, `bluetooth`), sets the `en_US.UTF-8` locale and `Africa/Nairobi` time zone, and enables `NetworkManager`, `systemd-resolved`, `bluetooth` and `tailscaled`.
 4. Configures the live boot via Casper (removing the Ubuntu desktop-only scripts it does not need), keeps only network/Bluetooth/graphics firmware, and rebuilds the initramfs with zstd.
@@ -172,6 +191,8 @@ Edit the files in `overlay/` (or the variables at the top of `build.sh`), then r
 | Keyboard shortcuts | `on_key()` in `overlay/usr/local/bin/jellyfin-kiosk` |
 | Loading screen look | `LOADING_PAGE` in `overlay/usr/local/bin/jellyfin-kiosk` |
 | Speed-up styles without a GPU | `FAST_CSS` in `overlay/usr/local/bin/jellyfin-kiosk` |
+| Default resolution without a GPU | the `pref=720p` default in `overlay/usr/local/bin/jellyfin-screen` |
+| Resolution choices and explanations | `resolution()` in `overlay/usr/local/bin/jellyfin-setup` |
 | Extra software | the `apt-get install` list in `build.sh` |
 | Time zone | the `Africa/Nairobi` lines in `build.sh` |
 | Version reported to Jellyfin | `APP_VERSION` in `overlay/usr/local/bin/jellyfin-kiosk` |
@@ -183,9 +204,10 @@ Edit the files in `overlay/` (or the variables at the top of `build.sh`), then r
 | `build.sh` | Builds the ISO from scratch (run as root on Ubuntu 24.04+) |
 | `iso/boot/grub/grub.cfg` | USB boot menu: run, install, safe graphics |
 | `overlay/` | Files copied into the OS as they are |
-| `overlay/usr/local/bin/jellyfin-session` | Main loop: setup if needed, start cage + Jellyfin, handle power keys, reconnect Bluetooth speakers, software-rendering fallback |
-| `overlay/usr/local/bin/jellyfin-kiosk` | The full-screen Jellyfin window (Python, GTK4, WebKitGTK): loading screen, client identity, en-US language, CPU-saving styles, keyboard shortcuts |
-| `overlay/usr/local/bin/jellyfin-setup` | Settings menu (`Ctrl+Alt+S`): server, TV name, Bluetooth, Tailscale, error log, install, shut down |
+| `overlay/usr/local/bin/jellyfin-session` | Main loop: setup if needed, run `jellyfin-screen`, start cage + Jellyfin, handle power keys, reconnect Bluetooth speakers, software-rendering fallback |
+| `overlay/usr/local/bin/jellyfin-screen` | Sets the screen resolution before Jellyfin opens (`720p` by default without a GPU; `720p`, `900p`, `1080p` or `native`); keeps the refresh rate and leaves the screen alone if a mode isn't supported |
+| `overlay/usr/local/bin/jellyfin-kiosk` | The full-screen Jellyfin window (Python, GTK 3, WebKit2GTK 4.1): loading screen that waits for network/Tailscale/server, reports itself to Jellyfin as "Jellyfin OS" with your TV name (instead of "Safari"), en-US language, CPU-saving styles, keyboard shortcuts |
+| `overlay/usr/local/bin/jellyfin-setup` | Settings menu (`Ctrl+Alt+S`): server, screen resolution, TV name, Bluetooth, Tailscale, error log, install, shut down |
 | `overlay/usr/local/bin/jellyfin-discover` | Finds Jellyfin servers on the network (UDP port 7359) |
 | `overlay/usr/local/bin/jellyfin-bluetooth` | Pair, connect and forget Bluetooth speakers; switch sound output |
 | `overlay/usr/local/sbin/jellyfin-tailscale` | Downloads Tailscale from `tailscale.com` the first time, then logs in with a QR code |
@@ -208,7 +230,7 @@ Edit the files in `overlay/` (or the variables at the top of `build.sh`), then r
 - **Secure Boot:** the ISO's boot loader isn't signed — turn Secure Boot off in the BIOS.
 - **Single user:** the only account is `jellyfin` (no password, `sudo` limited to installer, Tailscale, Bluetooth and power commands).
 - **Architecture:** `amd64` (x86-64) only.
-- **Version:** Jellyfin OS 1.1 is based on Ubuntu 26.04 LTS.
+- **Version:** Jellyfin OS 1.2 is based on Ubuntu 26.04 LTS.
 
 ## Contributing
 
@@ -224,4 +246,4 @@ Released under the [MIT License](LICENSE).
 
 ## Credits
 
-Built on the shoulders of [Jellyfin](https://jellyfin.org), [Ubuntu](https://ubuntu.com) and Casper, [cage](https://github.com/cage-kiosk/cage), [GTK](https://www.gtk.org) / [WebKitGTK](https://webkitgtk.org), [Tailscale](https://tailscale.com), [BlueZ](http://www.bluez.org), and [PipeWire](https://pipewire.org).
+Built on the shoulders of [Jellyfin](https://jellyfin.org), [Ubuntu](https://ubuntu.com) and Casper, [cage](https://github.com/cage-kiosk/cage), [GTK](https://www.gtk.org) / [WebKitGTK](https://webkitgtk.org), [wlr-randr](https://github.com/emersion/wlr-randr), [Tailscale](https://tailscale.com), [BlueZ](http://www.bluez.org), and [PipeWire](https://pipewire.org).
