@@ -1,0 +1,72 @@
+#!/bin/bash
+# Jellyfin OS session. Runs on tty1 right after automatic login and
+# keeps the Jellyfin screen up, like SteamOS keeps Steam up.
+
+CONF="$HOME/.config/jellyfin-os"
+LOGDIR="$HOME/.local/state/jellyfin-os"
+mkdir -p "$LOGDIR"
+# A real language: the bare "C" locale breaks the Jellyfin web app
+export LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8
+ACTION="${XDG_RUNTIME_DIR:-/tmp}/jellyfin-os-action"
+mkdir -p "$CONF"
+
+# "Install Jellyfin OS" boot menu entry
+if grep -qw 'jellyfin-os.install' /proc/cmdline; then
+    sudo /usr/local/sbin/jellyfin-install
+    sudo /usr/bin/systemctl reboot
+    exit
+fi
+
+# No working GPU driver (e.g. Zhaoxin C-960 graphics): draw everything on the CPU.
+if ! ls /dev/dri/renderD* >/dev/null 2>&1 || grep -qw 'jellyfin-os.software' /proc/cmdline; then
+    export WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1
+    export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
+    export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
+    export JELLYFIN_OS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+    # Draw web pages with several CPU cores instead of one
+    export WEBKIT_SKIA_CPU_PAINTING_THREADS=$(( $(nproc) > 4 ? 4 : $(nproc) ))
+fi
+
+# Bluetooth: reconnect paired speakers and send sound to them when they're on.
+(
+    BT="timeout 30 sudo /usr/bin/bluetoothctl"
+    sleep 5
+    # wait for a Bluetooth adapter (built-in or USB dongle)
+    until ls /sys/class/bluetooth 2>/dev/null | grep -q '^hci'; do sleep 10; done
+    $BT power on >/dev/null 2>&1
+    for mac in $($BT devices Paired 2>/dev/null | awk '{print $2}'); do
+        $BT connect "$mac" >/dev/null 2>&1
+    done
+    while true; do
+        bt=$(pactl list short sinks 2>/dev/null | awk '/bluez_output/{print $2; exit}')
+        if [ -n "$bt" ] && [ ! -e "$CONF/prefer-tv" ] && [ "$(pactl get-default-sink 2>/dev/null)" != "$bt" ]; then
+            pactl set-default-sink "$bt"
+        fi
+        sleep 5
+    done
+) &
+
+# WebKit's sandbox needs user namespaces; if the kernel blocks them, run without it.
+if ! bwrap --ro-bind / / --dev /dev --proc /proc true >/dev/null 2>&1; then
+    export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+fi
+
+while true; do
+    if [ ! -s "$CONF/server" ]; then
+        /usr/local/bin/jellyfin-setup
+        continue
+    fi
+
+    rm -f "$ACTION"
+    # keep the last run's log as kiosk.log.1, then log this run
+    [ -f "$LOGDIR/kiosk.log" ] && mv -f "$LOGDIR/kiosk.log" "$LOGDIR/kiosk.log.1"
+    cage -d -s -- /usr/local/bin/jellyfin-kiosk "$(cat "$CONF/server")" >"$LOGDIR/kiosk.log" 2>&1
+    act=$(cat "$ACTION" 2>/dev/null)
+
+    case "$act" in
+        setup)    /usr/local/bin/jellyfin-setup --change ;;
+        poweroff) sudo /usr/bin/systemctl poweroff; sleep 60 ;;
+        reboot)   sudo /usr/bin/systemctl reboot; sleep 60 ;;
+        *)        sleep 2 ;;   # crashed or closed: just start it again
+    esac
+done
