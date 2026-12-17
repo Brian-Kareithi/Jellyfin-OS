@@ -60,7 +60,9 @@ while true; do
     rm -f "$ACTION"
     # keep the last run's log as kiosk.log.1, then log this run
     [ -f "$LOGDIR/kiosk.log" ] && mv -f "$LOGDIR/kiosk.log" "$LOGDIR/kiosk.log.1"
-    cage -d -s -- /usr/local/bin/jellyfin-kiosk "$(cat "$CONF/server")" >"$LOGDIR/kiosk.log" 2>&1
+    # set the screen resolution, then open the Jellyfin window
+    cage -d -s -- sh -c '/usr/local/bin/jellyfin-screen; exec /usr/local/bin/jellyfin-kiosk "$0"' \
+        "$(cat "$CONF/server")" >"$LOGDIR/kiosk.log" 2>&1
     act=$(cat "$ACTION" 2>/dev/null)
 
     case "$act" in
