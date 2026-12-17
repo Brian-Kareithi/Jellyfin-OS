@@ -1,0 +1,63 @@
+#!/bin/bash
+# Installs (first time) and connects Tailscale on Jellyfin OS. Runs as root.
+set -u
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+T="Tailscale VPN"
+BIN=/usr/local/bin
+
+pause() { echo; read -rp "  Press Enter to go back..." _; }
+
+install_tailscale() {
+    clear; echo; echo "  Downloading Tailscale from tailscale.com..."
+    tmp=$(mktemp -d)
+    # Official static release: ask Tailscale which file is the latest one
+    file=$(curl -fsSL "https://pkgs.tailscale.com/stable/?mode=json" 2>/dev/null |
+           python3 -c 'import json,sys; print(json.load(sys.stdin)["Tarballs"]["amd64"])' 2>/dev/null)
+    if [ -n "$file" ] && curl -fL --progress-bar "https://pkgs.tailscale.com/stable/$file" -o "$tmp/ts.tgz" &&
+       tar -xzf "$tmp/ts.tgz" -C "$tmp"; then
+        d=$(dirname "$(find "$tmp" -name tailscaled -type f | head -1)")
+        install -m 755 "$d/tailscale" "$d/tailscaled" "$BIN/"
+    fi
+    rm -rf "$tmp"
+    if [ ! -x "$BIN/tailscaled" ]; then
+        echo; echo "  Download failed. Check that the network cable is plugged in."
+        pause; return 1
+    fi
+    systemctl daemon-reload
+    systemctl enable --now tailscaled.service
+    sleep 3
+}
+
+[ -x "$BIN/tailscaled" ] || install_tailscale || exit 1
+systemctl is-active -q tailscaled || systemctl start tailscaled; sleep 1
+
+state=$("$BIN/tailscale" status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("BackendState",""))' 2>/dev/null)
+
+if [ "$state" = "Running" ]; then
+    ip=$("$BIN/tailscale" ip -4 2>/dev/null | head -1)
+    choice=$(whiptail --title "$T" --menu "Connected to Tailscale.\nThis box's Tailscale address: ${ip:-unknown}" 14 70 3 \
+        ok "Back" off "Disconnect" logout "Log out of this Tailscale account" 3>&1 1>&2 2>&3)
+    case "$choice" in
+        off)    "$BIN/tailscale" down ;;
+        logout) "$BIN/tailscale" logout ;;
+    esac
+    exit 0
+fi
+
+clear
+cat <<'EOF'
+
+  CONNECT TO TAILSCALE
+  --------------------
+  1. Scan the QR code below with your phone (or open the link on any device).
+  2. Log in to your Tailscale account and approve this device.
+  3. This screen continues by itself once you're logged in.
+
+EOF
+if "$BIN/tailscale" up --hostname=jellyfin-os --accept-dns=true --qr --timeout=10m; then
+    echo; echo "  Connected! Tailscale address: $("$BIN/tailscale" ip -4 2>/dev/null | head -1)"
+    echo "  Tip: you can now use your server's Tailscale name or 100.x address as the Jellyfin server."
+else
+    echo; echo "  Tailscale login didn't finish."
+fi
+pause
