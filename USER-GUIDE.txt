@@ -1,0 +1,92 @@
+JELLYFIN OS 1.1 - how to install and use it on your HP 268 Pro
+=============================================================
+
+You need: a USB stick of 4 GB or more (it will be erased), a keyboard,
+and a network cable plugged into the HP.
+
+
+1. PUT JELLYFIN OS ON THE USB STICK (on your Windows PC)
+   - Download balenaEtcher (etcher.balena.io) or Rufus (rufus.ie).
+   - balenaEtcher: "Flash from file" -> pick JellyfinOS.iso -> pick the USB stick -> Flash.
+   - Rufus: pick the USB stick -> SELECT -> JellyfinOS.iso -> START.
+     If Rufus asks "ISO image mode or DD image mode", choose DD image mode.
+
+2. START THE HP FROM THE USB STICK
+   - Plug the USB stick into the HP and switch it on.
+   - Keep tapping F9 straight away to open the boot menu (on some
+     machines it's F12 or Esc) and pick the USB stick.
+   - If it refuses to start from USB, go into the BIOS setup (F10 or Del)
+     and turn OFF "Secure Boot", then try again.
+
+3. TRY IT OR INSTALL IT
+   A menu appears for 5 seconds:
+     "Jellyfin OS"                          -> runs from the USB stick (try it out;
+                                               nothing is saved when you switch off)
+     "Install Jellyfin OS to this computer's disk"
+                                            -> copies it onto the HP's own SSD.
+                                               THIS ERASES THE SSD (Windows and files).
+     "Jellyfin OS (safe graphics)"          -> use this if the screen stays black.
+   When the install finishes, press Enter. When the screen goes black,
+   remove the USB stick. The HP now starts straight into Jellyfin.
+
+4. FIRST START
+   - It searches your network for Jellyfin servers. Pick yours, or choose
+     "Type a server address" (for example 192.168.1.20:8096, or your
+     server's Tailscale name/100.x address).
+   - Log in to Jellyfin as usual. It remembers you.
+
+
+EVERY START
+   A "Jellyfin OS" loading screen shows what it's waiting for:
+   network -> Tailscale -> your Jellyfin server. Jellyfin opens by itself
+   the moment the server answers. If the server is off, it keeps waiting
+   and trying; nothing to press.
+
+
+SETTINGS MENU  (press Ctrl+Alt+S at any time)
+   - Change Jellyfin server
+   - TV name: the name your phone shows when you cast, and in your
+     server's device list (instead of "Safari"). E.g. "Living Room TV".
+   - Bluetooth speakers: "Pair a new speaker", put the speaker in pairing
+     mode, pick it from the list. Sound switches to it automatically, and
+     it reconnects by itself whenever the speaker is switched on.
+     "Play sound through the TV / HDMI instead" switches back.
+     Many desktop PCs have no Bluetooth built in. If the menu says "No
+     Bluetooth adapter found", plug in a cheap USB Bluetooth adapter.
+   - Tailscale VPN: the first time, it downloads Tailscale from
+     tailscale.com (needs internet), then shows a QR code. Scan it with
+     your phone and log in. After that it connects by itself at every start.
+   - Error log: errors from the Jellyfin screen, for bug hunting.
+   - Shut down
+
+OTHER KEYS
+   Ctrl+Alt+P   power off          Ctrl+Alt+R   restart
+   F5           reload Jellyfin    Alt+Left     go back
+
+
+MAKING IT FASTER
+   The HP's built-in Zhaoxin graphics have no Linux driver, so the processor
+   draws the whole screen and decodes all video. Jellyfin OS already turns
+   off blur effects and animations and uses 4 processor cores for drawing.
+   You can help more from Jellyfin's own settings on this TV
+   (profile picture -> Settings -> Display):
+     - turn OFF "Backdrops", "Theme songs" and "Theme videos"
+   And in Settings -> Playback:
+     - set "Maximum allowed streaming quality" to 1080p (or 720p) so your
+       server converts 4K/HEVC files first.
+   The real fix is a cheap graphics card (AMD RX 550/560 or Intel Arc A310).
+   Jellyfin OS uses it automatically, with nothing to set up.
+
+
+UPDATING TO A NEW VERSION
+   Flash the new ISO to the USB stick and install again. This erases the
+   SSD, so afterwards you pick the server, log in to Jellyfin, pair
+   speakers and connect Tailscale again (Tailscale: new device in your
+   Tailscale admin page; you can remove the old one there).
+
+
+GOOD TO KNOW
+   - Set up Tailscale and Bluetooth AFTER installing to the SSD. When running
+     from the USB stick, nothing is kept after switching off.
+   - Wi-Fi is not included. Use a network cable.
+   - Based on Ubuntu 26.04 LTS. The only user is "jellyfin" (no password).
