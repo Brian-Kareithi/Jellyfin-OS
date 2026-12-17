@@ -1,4 +1,4 @@
-JELLYFIN OS 1.2 - how to install and use it on your HP 268 Pro
+JELLYFIN OS 1.3 - how to install and use it on your HP 268 Pro
 =============================================================
 
 You need: a USB stick of 4 GB or more (it will be erased), a keyboard,
@@ -18,61 +18,104 @@ and a network cable plugged into the HP.
    - If it refuses to start from USB, go into the BIOS setup (F10 or Del)
      and turn OFF "Secure Boot", then try again.
 
-3. TRY IT OR INSTALL IT
-   A menu appears for 5 seconds:
-     "Jellyfin OS"                          -> runs from the USB stick (try it out;
-                                               nothing is saved when you switch off)
-     "Install Jellyfin OS to this computer's disk"
-                                            -> copies it onto the HP's own SSD.
-                                               THIS ERASES THE SSD (Windows and files).
-     "Jellyfin OS (safe graphics)"          -> use this if the screen stays black.
-   When the install finishes, press Enter. When the screen goes black,
-   remove the USB stick. The HP now starts straight into Jellyfin.
+3. THE USB BOOT MENU  (shown for 5 seconds)
+     "Jellyfin OS"
+         Runs from the USB stick to try it out. Nothing is saved.
+     "Update Jellyfin OS on this computer (keeps your settings)"
+         For a NEW VERSION when Jellyfin OS is already installed.
+         Keeps your server, Jellyfin login, TV name, display settings,
+         Tailscale, Bluetooth speakers, admin password and remote access.
+     "Install Jellyfin OS to this computer's disk (erases it)"
+         First-time install. ERASES the SSD (Windows and files).
+     "Jellyfin OS (safe graphics)"
+         Use this if the screen stays black.
+   After an install or update, press Enter. When the screen goes black,
+   remove the USB stick.
 
 4. FIRST START
    - It searches your network for Jellyfin servers. Pick yours, or choose
      "Type a server address" (for example 192.168.1.20:8096, or your
-     server's Tailscale name/100.x address).
+     server's Tailscale name/100.x address). If your server is only
+     reachable over Tailscale, choose "Connect Tailscale first".
    - Log in to Jellyfin as usual. It remembers you.
 
 
 EVERY START
    A "Jellyfin OS" loading screen shows what it's waiting for:
    network -> Tailscale -> your Jellyfin server. Jellyfin opens by itself
-   the moment the server answers. If the server is off, it keeps waiting
-   and trying; nothing to press.
+   the moment the server answers. If the server is off, it keeps waiting.
 
 
-SETTINGS MENU  (press Ctrl+Alt+S at any time)
-   - Change Jellyfin server
-   - Screen resolution: 720p (default without a graphics card, smoothest),
-     900p, 1080p (sharpest, slower) or the screen's own resolution.
-   - TV name: the name your phone shows when you cast, and in your
-     server's device list (instead of "Safari"). E.g. "Living Room TV".
-   - Bluetooth speakers: "Pair a new speaker", put the speaker in pairing
-     mode, pick it from the list. Sound switches to it automatically, and
-     it reconnects by itself whenever the speaker is switched on.
-     "Play sound through the TV / HDMI instead" switches back.
-     Many desktop PCs have no Bluetooth built in. If the menu says "No
-     Bluetooth adapter found", plug in a cheap USB Bluetooth adapter.
-   - Tailscale VPN: the first time, it downloads Tailscale from
-     tailscale.com (needs internet), then shows a QR code. Scan it with
-     your phone and log in. After that it connects by itself at every start.
-   - Error log: errors from the Jellyfin screen, for bug hunting.
-   - Shut down
+QUICK PANEL  (press F12, or move the mouse to the right edge of the screen)
+   Slides in on the right, over Jellyfin:
+     - clock and date
+     - network: wired connected + this box's address, and Tailscale status
+     - volume: current output (TV/HDMI or your Bluetooth speaker), slider,
+       - and + buttons, Mute
+     - buttons: Settings, Bluetooth speakers, Reload Jellyfin,
+       Restart and Shut down (press twice, so they're hard to hit by accident)
+   It closes when you move the mouse away, press Esc or F12, or click Jellyfin.
+   The volume keys on a keyboard or remote work any time and show a small
+   "Volume 45%" bubble.
 
-OTHER KEYS
+SETTINGS  (press Ctrl+Alt+S at any time, or Settings in the quick panel)
+   Jellyfin server       change or find your server
+   Display               screen resolution, screensaver, TV name
+                           - resolution: 720p (default without a graphics card,
+                             smoothest), 900p, 1080p, or the screen's own
+                           - screensaver: after 2/5/10/15/30 minutes or off
+                             (default 10). Shows your Continue Watching and
+                             Next Up shows, then recently added and the rest
+                             of your library, with a clock. Never starts while
+                             something is playing. Any key wakes it up.
+                           - TV name: what your phone shows when you cast
+   Sound                 Bluetooth speakers (pair, connect, forget) or TV/HDMI.
+                           No Bluetooth in the PC? Plug in a USB Bluetooth adapter.
+   Network               this box's address, Tailscale VPN, remote access (SSH)
+   Updates               - Update Ubuntu packages now (apt update + upgrade)
+                         - how to update Jellyfin OS itself (see below)
+   System                - Terminal
+                         - Admin password (needed for sudo and remote access)
+                         - About this box (version, addresses, graphics...)
+                         - Error log
+                         - Restart / Shut down
+
+KEYS
+   F12          quick panel        Ctrl+Alt+S   settings
    Ctrl+Alt+P   power off          Ctrl+Alt+R   restart
    F5           reload Jellyfin    Alt+Left     go back
+   Volume keys  volume up / down / mute
+   The mouse pointer hides itself after 3 seconds; move the mouse to see it.
+
+
+TERMINAL AND ADMIN PASSWORD
+   Settings -> System -> Terminal. The first time, it asks you to create an
+   admin password. Then use sudo as normal, for example:
+       sudo apt update && sudo apt upgrade
+   Type  exit  to go back to the settings menu.
+   Change the password later: Settings -> System -> Admin password.
+
+REMOTE ACCESS (SSH)
+   Settings -> Network -> Remote access. Off until you turn it on. Then, from
+   another computer:  ssh jellyfin@<address shown>  (works over Tailscale too).
+
+
+UPDATING
+   Ubuntu packages (security fixes, newer browser engine, codecs):
+       Settings -> Updates -> Update Ubuntu packages now.
+   Jellyfin OS itself (a new ISO from me):
+       1. Flash the new ISO to the USB stick.
+       2. Start the HP from the USB stick (F9).
+       3. Pick "Update Jellyfin OS on this computer (keeps your settings)".
+   Packages you installed yourself with apt are replaced by the new
+   version's. Install them again after updating.
 
 
 MAKING IT FASTER
    The HP's built-in Zhaoxin graphics have no Linux driver, so the processor
    draws the whole screen and decodes all video. Jellyfin OS already:
-     - runs the screen at 720p (half the drawing work of 1080p; your TV
-       scales it up). Change it in Ctrl+Alt+S -> Screen resolution.
-     - uses a lighter window toolkit (GTK3) that wastes less time
-       copying frames to the screen
+     - runs the screen at 720p (half the drawing work of 1080p)
+     - uses a lighter window toolkit (GTK3)
      - turns off blur effects and animations, and draws with 4 cores
    You can help more from Jellyfin's own settings on this TV
    (profile picture -> Settings -> Display):
@@ -84,15 +127,9 @@ MAKING IT FASTER
    Jellyfin OS uses it automatically, with nothing to set up.
 
 
-UPDATING TO A NEW VERSION
-   Flash the new ISO to the USB stick and install again. This erases the
-   SSD, so afterwards you pick the server, log in to Jellyfin, pair
-   speakers and connect Tailscale again (Tailscale: new device in your
-   Tailscale admin page; you can remove the old one there).
-
-
 GOOD TO KNOW
    - Set up Tailscale and Bluetooth AFTER installing to the SSD. When running
      from the USB stick, nothing is kept after switching off.
    - Wi-Fi is not included. Use a network cable.
-   - Based on Ubuntu 26.04 LTS. The only user is "jellyfin" (no password).
+   - Based on Ubuntu 26.04 LTS. The user is "jellyfin". It has no password
+     until you create the admin password.
