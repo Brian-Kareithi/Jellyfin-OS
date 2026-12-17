@@ -1,4 +1,4 @@
-JELLYFIN OS 1.1 - how to install and use it on your HP 268 Pro
+JELLYFIN OS 1.2 - how to install and use it on your HP 268 Pro
 =============================================================
 
 You need: a USB stick of 4 GB or more (it will be erased), a keyboard,
@@ -45,6 +45,8 @@ EVERY START
 
 SETTINGS MENU  (press Ctrl+Alt+S at any time)
    - Change Jellyfin server
+   - Screen resolution: 720p (default without a graphics card, smoothest),
+     900p, 1080p (sharpest, slower) or the screen's own resolution.
    - TV name: the name your phone shows when you cast, and in your
      server's device list (instead of "Safari"). E.g. "Living Room TV".
    - Bluetooth speakers: "Pair a new speaker", put the speaker in pairing
@@ -66,8 +68,12 @@ OTHER KEYS
 
 MAKING IT FASTER
    The HP's built-in Zhaoxin graphics have no Linux driver, so the processor
-   draws the whole screen and decodes all video. Jellyfin OS already turns
-   off blur effects and animations and uses 4 processor cores for drawing.
+   draws the whole screen and decodes all video. Jellyfin OS already:
+     - runs the screen at 720p (half the drawing work of 1080p; your TV
+       scales it up). Change it in Ctrl+Alt+S -> Screen resolution.
+     - uses a lighter window toolkit (GTK3) that wastes less time
+       copying frames to the screen
+     - turns off blur effects and animations, and draws with 4 cores
    You can help more from Jellyfin's own settings on this TV
    (profile picture -> Settings -> Display):
      - turn OFF "Backdrops", "Theme songs" and "Theme videos"
