@@ -50,7 +50,7 @@ apt-get update -q
 apt-get install -y -q --no-install-recommends \
   linux-image-generic linux-firmware initramfs-tools casper zstd \
   systemd-sysv systemd-resolved udev dbus dbus-user-session libpam-systemd sudo locales tzdata \
-  network-manager ca-certificates curl iptables \
+  network-manager ca-certificates curl iptables openssh-server rsync \
   cage libgl1-mesa-dri libegl-mesa0 libgles2 \
   python3 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 wlr-randr \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
@@ -67,6 +67,7 @@ echo "==> Adding Jellyfin OS files"
 cp -a "$HERE/overlay/." "$C/"
 # starts Jellyfin after auto-login (kept under a plain name in this folder)
 install -D -m 644 "$HERE/files/skel-bash_profile" "$C/etc/skel/.bash_profile"
+touch "$C/etc/skel/.hushlogin"        # no Ubuntu welcome text at start-up
 chmod 755 "$C"/usr/local/bin/* "$C"/usr/local/sbin/*
 chmod 440 "$C/etc/sudoers.d/jellyfin-os"
 
@@ -81,6 +82,9 @@ locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
 systemctl enable NetworkManager systemd-resolved bluetooth tailscaled
 systemctl mask apt-daily.timer apt-daily-upgrade.timer motd-news.timer e2scrub_reap.service
+# Remote access (SSH) is off until turned on in Settings; each box makes its own keys then
+systemctl disable ssh.socket ssh.service
+rm -f /etc/ssh/ssh_host_*
 EOF
 
 echo "==> Configuring the live (USB) boot"
