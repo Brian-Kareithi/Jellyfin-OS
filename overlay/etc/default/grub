@@ -1,0 +1,7 @@
+GRUB_DEFAULT=0
+GRUB_TIMEOUT_STYLE=hidden
+GRUB_TIMEOUT=2
+GRUB_DISTRIBUTOR="Jellyfin OS"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 vt.global_cursor_default=0 systemd.show_status=auto"
+GRUB_CMDLINE_LINUX=""
+GRUB_DISABLE_OS_PROBER=true
