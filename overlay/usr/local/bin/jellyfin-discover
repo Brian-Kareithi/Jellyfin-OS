@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Find Jellyfin servers on the local network (Jellyfin's UDP discovery, port 7359).
+Prints one "Name|Address" line per server."""
+import json
+import socket
+import time
+
+found = {}
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+s.settimeout(0.5)
+end = time.time() + 4
+next_send = 0
+while time.time() < end:
+    if time.time() >= next_send:
+        try:
+            s.sendto(b"who is JellyfinServer?", ("255.255.255.255", 7359))
+        except OSError:
+            pass
+        next_send = time.time() + 1.5
+    try:
+        data, _ = s.recvfrom(4096)
+        info = json.loads(data.decode("utf-8", "replace"))
+        addr = info.get("Address")
+        if addr:
+            found[addr] = info.get("Name") or addr
+    except (socket.timeout, ValueError):
+        pass
+    except OSError:
+        break
+for addr, name in found.items():
+    print(f"{name}|{addr}")
