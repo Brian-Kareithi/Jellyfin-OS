@@ -1,1 +1,5 @@
-jellyfin ALL=(root) NOPASSWD: /usr/local/sbin/jellyfin-install, /usr/local/sbin/jellyfin-tailscale, /usr/bin/bluetoothctl, /usr/bin/systemctl start bluetooth, /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot
+# Full admin rights with the admin password (set it in Settings > System).
+jellyfin ALL=(ALL:ALL) ALL
+# The settings menu's own helpers work without a password.
+# (These lines must stay below the one above: sudo uses the last match.)
+jellyfin ALL=(root) NOPASSWD: /usr/local/sbin/jellyfin-install, /usr/local/sbin/jellyfin-tailscale, /usr/local/sbin/jellyfin-password, /usr/local/sbin/jellyfin-ssh, /usr/local/sbin/jellyfin-update-packages, /usr/bin/bluetoothctl, /usr/bin/systemctl start bluetooth, /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot

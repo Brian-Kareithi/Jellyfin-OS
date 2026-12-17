@@ -1,0 +1,20 @@
+#!/bin/bash
+# Remote access (SSH) for Jellyfin OS. Off by default.
+#   jellyfin-ssh on | off | status
+STATE=/var/lib/jellyfin-os/ssh-enabled
+case "${1:-}" in
+    on)
+        ssh-keygen -A >/dev/null 2>&1            # this box's own host keys
+        systemctl disable --now ssh.socket >/dev/null 2>&1
+        systemctl enable --now ssh.service >/dev/null 2>&1
+        mkdir -p /var/lib/jellyfin-os && touch "$STATE"
+        echo on ;;
+    off)
+        systemctl disable --now ssh.service ssh.socket >/dev/null 2>&1
+        rm -f "$STATE"
+        echo off ;;
+    status)
+        systemctl is-active -q ssh.service && echo on || echo off ;;
+    *)
+        echo "usage: $0 on|off|status" >&2; exit 64 ;;
+esac
