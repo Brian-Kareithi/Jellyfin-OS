@@ -1,0 +1,88 @@
+#!/bin/bash
+# Jellyfin OS setup screen: pick the Jellyfin server, set up Wi-Fi, install, power.
+CONF="$HOME/.config/jellyfin-os"
+mkdir -p "$CONF"
+export NEWT_COLORS='root=,black window=,black border=magenta,black title=brightmagenta,black
+textbox=white,black button=black,magenta actbutton=white,magenta
+listbox=white,black actlistbox=black,cyan actsellistbox=black,cyan entry=white,black'
+T="Jellyfin OS"
+LIVE=0; [ -f /cdrom/casper/filesystem.squashfs ] && LIVE=1
+
+save() {
+    local a="$1"
+    a="${a%/}"
+    [[ "$a" =~ ^https?:// ]] || a="http://$a"
+    # add Jellyfin's default port when only a host/IP was typed
+    if [[ "$a" =~ ^http://[^/:]+$ ]]; then a="$a:8096"; fi
+    printf '%s\n' "$a" > "$CONF/server"
+}
+
+rename() {
+    local cur; cur=$(cat "$CONF/name" 2>/dev/null)
+    local n
+    n=$(whiptail --title "$T" --inputbox \
+        "Name this TV. This is the name your phone shows when you cast\nand in your Jellyfin server's device list.\n\nExample: Living Room TV" \
+        13 70 "${cur:-Living Room TV}" 3>&1 1>&2 2>&3) || return 1
+    n=$(printf '%s' "$n" | tr -d '"\\' | cut -c1-40)
+    [ -n "$n" ] && printf '%s\n' "$n" > "$CONF/name"
+}
+
+show_log() {
+    local L="$HOME/.local/state/jellyfin-os/kiosk.log" t
+    t=$(mktemp)
+    if [ -s "$L" ]; then
+        grep -v 'libseat\|INFO\]\|^$' "$L" | tail -n 300 > "$t"
+    fi
+    [ -s "$t" ] || echo "No errors logged." > "$t"
+    whiptail --title "Error log (latest at the bottom)" --scrolltext --textbox "$t" 30 110
+    rm -f "$t"
+}
+
+manual() {
+    local cur; cur=$(cat "$CONF/server" 2>/dev/null)
+    local a
+    a=$(whiptail --title "$T" --inputbox \
+        "Type your Jellyfin server address.\n\nExample: 192.168.1.20:8096 or http://myserver:8096" \
+        12 70 "${cur:-http://}" 3>&1 1>&2 2>&3) || return 1
+    [ -n "$a" ] && [ "$a" != "http://" ] && save "$a"
+}
+
+while true; do
+    clear
+    echo; echo "  Looking for Jellyfin servers on your network..."
+    nm-online -q -t 15 >/dev/null 2>&1
+    servers=$(/usr/local/bin/jellyfin-discover 2>/dev/null)
+
+    items=(); n=0
+    while IFS='|' read -r name addr; do
+        [ -z "$addr" ] && continue
+        n=$((n+1)); items+=("$addr" "$name")
+    done <<< "$servers"
+    items+=("manual" "Type a server address")
+    items+=("rescan" "Search again")
+    items+=("name" "TV name: $(cat "$CONF/name" 2>/dev/null || echo "Jellyfin OS")")
+    items+=("bluetooth" "Bluetooth speakers")
+    items+=("tailscale" "Tailscale VPN")
+    items+=("log" "Error log")
+    [ "$LIVE" = 1 ] && items+=("install" "Install Jellyfin OS to this computer's disk")
+    [ "$1" = "--change" ] && [ -s "$CONF/server" ] && items+=("back" "Back to Jellyfin")
+    items+=("poweroff" "Shut down")
+
+    if [ "$n" -gt 0 ]; then msg="Found $n Jellyfin server(s). Pick one:"
+    else msg="No Jellyfin server found automatically.\nCheck the network cable, connect Tailscale, or type the address."; fi
+    [ -s "$CONF/server" ] && msg="$msg\n\nCurrent server: $(cat "$CONF/server")"
+
+    choice=$(whiptail --title "$T" --nocancel --menu "$msg" 22 76 10 "${items[@]}" 3>&1 1>&2 2>&3)
+    case "$choice" in
+        manual)   manual && exit 0 ;;
+        rescan)   ;;
+        name)     rename ;;
+        log)      show_log ;;
+        bluetooth) /usr/local/bin/jellyfin-bluetooth ;;
+        tailscale) sudo /usr/local/sbin/jellyfin-tailscale ;;
+        install)  sudo /usr/local/sbin/jellyfin-install ;;
+        back)     exit 0 ;;
+        poweroff) sudo /usr/bin/systemctl poweroff; sleep 60 ;;
+        http*)    save "$choice"; exit 0 ;;
+    esac
+done
