@@ -1,24 +1,129 @@
 #!/bin/bash
-# Installs Jellyfin OS from the USB stick onto an internal disk.
-# ERASES the chosen disk. Asks twice before doing anything.
+# Installs or updates Jellyfin OS from the USB stick.
+#   jellyfin-install            fresh install: ERASES the chosen disk (asks twice)
+#   jellyfin-install --update   updates an installed Jellyfin OS and keeps its
+#                               settings, logins, Tailscale, Bluetooth and password
 export NEWT_COLORS='root=,black window=,black border=magenta,black title=brightmagenta,black
 textbox=white,black button=black,magenta actbutton=white,magenta
 listbox=white,black actlistbox=black,cyan actsellistbox=black,cyan'
-T="Install Jellyfin OS"
 SQ=/cdrom/casper/filesystem.squashfs
 TGT=/mnt/jellyfin-target
+NEW=/mnt/jellyfin-new
 LOG=/tmp/jellyfin-install.log
+MODE=install; [ "$1" = "--update" ] && MODE=update
+T="Install Jellyfin OS"; [ $MODE = update ] && T="Update Jellyfin OS"
 
-fail() { umount -R "$TGT" 2>/dev/null; whiptail --title "$T" --msgbox "Installation failed:\n\n$1\n\nDetails are in $LOG" 14 70; exit 1; }
+cleanup() { umount -R "$TGT" 2>/dev/null; umount "$NEW" 2>/dev/null; }
+fail() { cleanup; whiptail --title "$T" --msgbox "Failed:\n\n$1\n\nDetails are in $LOG" 14 70; exit 1; }
 
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
-[ -f "$SQ" ] || { whiptail --title "$T" --msgbox "Start the computer from the Jellyfin OS USB stick to install." 8 70; exit 1; }
+[ -f "$SQ" ] || { whiptail --title "$T" --msgbox "Start the computer from the Jellyfin OS USB stick first." 8 70; exit 1; }
+NEWVER=$(unsquashfs -cat "$SQ" etc/jellyfin-os/version 2>/dev/null || echo "?")
 
-# The USB stick we booted from must never be offered.
+# The USB stick we booted from must never be touched.
 live_src=$(findmnt -no SOURCE /cdrom 2>/dev/null)
 live_disk=$(lsblk -no PKNAME "$live_src" 2>/dev/null | head -1)
 [ -z "$live_disk" ] && live_disk=$(basename "$live_src")
 
+# Copy a file tree from the running (USB) system into the target, if present.
+carry() { [ -e "$1" ] && mkdir -p "$TGT$(dirname "$1")" && cp -a "$1" "$TGT$(dirname "$1")/"; }
+
+# Steps shared by install and update, run inside the installed system.
+finish_system() {
+    for m in dev dev/pts proc sys run; do mountpoint -q "$TGT/$m" || mount --bind /$m "$TGT/$m"; done
+    [ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$TGT/sys/firmware/efi/efivars"
+    chroot "$TGT" /bin/bash -ex <<'EOF'
+touch /home/jellyfin/.hushlogin          # no Ubuntu welcome text at start-up
+chown -R jellyfin:jellyfin /home/jellyfin
+DEBIAN_FRONTEND=noninteractive dpkg --purge casper || true
+rm -f /etc/systemd/system/getty@tty1.service.d/live.conf
+rm -f /boot/initrd.img-*
+update-initramfs -c -k all
+# Remote access stays on if it was on
+if [ -e /var/lib/jellyfin-os/ssh-enabled ]; then
+    ssh-keygen -A
+    systemctl disable ssh.socket || true
+    systemctl enable ssh.service
+fi
+EOF
+}
+
+# =========================================================== UPDATE
+if [ $MODE = update ]; then
+    part=""
+    for p in $(blkid -t LABEL=jellyfin-os -o device 2>/dev/null); do
+        [ "$(lsblk -no PKNAME "$p" 2>/dev/null)" = "$live_disk" ] && continue
+        part=$p; break
+    done
+    [ -n "$part" ] || { whiptail --title "$T" --msgbox "No installed Jellyfin OS found on this computer.\n\nUse \"Install Jellyfin OS to this computer's disk\" instead." 10 70; exit 0; }
+    disk=/dev/$(lsblk -no PKNAME "$part" | head -1)
+    efi=$(lsblk -lnpo NAME,LABEL "$disk" | awk '$2=="EFI"{print $1; exit}')
+
+    mkdir -p "$TGT" "$NEW"
+    mount "$part" "$TGT" >"$LOG" 2>&1 || fail "Could not open $part."
+    [ -x "$TGT/usr/local/bin/jellyfin-session" ] || fail "$part doesn't look like Jellyfin OS."
+    OLDVER=$(cat "$TGT/etc/jellyfin-os/version" 2>/dev/null || echo "older version")
+
+    whiptail --title "$T" --yesno "Update Jellyfin OS on $part\nfrom version $OLDVER to version $NEWVER?\n\nKept: Jellyfin server and login, TV name, screen and screensaver\nsettings, Tailscale, Bluetooth speakers, admin password, remote access.\n\nPackages you installed yourself with apt are replaced by this version's." 15 74 \
+        || { cleanup; exit 0; }
+
+    # Keep the user's passwords: the rest of /etc/shadow comes from the new version
+    grep -E '^(jellyfin|root):' "$TGT/etc/shadow" > /tmp/jfos-shadow 2>/dev/null
+
+    mount -o loop,ro "$SQ" "$NEW" >>"$LOG" 2>&1 || fail "Could not open the new version on the USB stick."
+    cat > /tmp/jfos-keep <<'EOF'
+/home/
+/root/
+/boot/efi/
+/boot/grub/
+/etc/fstab
+/etc/machine-id
+/etc/hostname
+/etc/hosts
+/etc/ssh/ssh_host_*
+/etc/NetworkManager/system-connections/
+/var/lib/tailscale/
+/var/lib/bluetooth/
+/var/lib/jellyfin-os/
+/var/lib/NetworkManager/
+/var/lib/systemd/
+/var/log/
+/var/tmp/
+/tmp/
+/lost+found/
+/usr/local/bin/tailscale
+/usr/local/bin/tailscaled
+EOF
+    TERM=linux whiptail --title "$T" --infobox "Updating Jellyfin OS on $part...\n\nThis takes a few minutes. Don't switch the computer off." 9 70
+    rsync -aHAXx --delete --numeric-ids --exclude-from=/tmp/jfos-keep "$NEW/" "$TGT/" >>"$LOG" 2>&1
+    rc=$?
+    umount "$NEW"
+    [ "$rc" = 0 ] || fail "Copying the new version failed (rsync error $rc)."
+
+    # Put the saved password lines back into the new /etc/shadow
+    if [ -s /tmp/jfos-shadow ]; then
+        awk -F: 'NR==FNR{keep[$1]=$0; next} ($1 in keep){print keep[$1]; next} {print}' \
+            /tmp/jfos-shadow "$TGT/etc/shadow" > /tmp/jfos-shadow.new &&
+            cat /tmp/jfos-shadow.new > "$TGT/etc/shadow"
+    fi
+
+    (
+    set -x
+    [ -n "$efi" ] && mkdir -p "$TGT/boot/efi" && mount "$efi" "$TGT/boot/efi"
+    finish_system || exit 1
+    chroot "$TGT" update-grub || exit 1
+    echo "updated $OLDVER -> $NEWVER $(date)" >> "$TGT/var/lib/jellyfin-os/history" 2>/dev/null || true
+    sync
+    ) >>"$LOG" 2>&1 || fail "Could not finish the update."
+
+    mkdir -p "$TGT/var/log" && cp "$LOG" "$TGT/var/log/jellyfin-update.log" 2>/dev/null
+    cleanup
+    whiptail --title "$T" --msgbox "Jellyfin OS is updated to version $NEWVER.\n\nPress Enter to restart.\nWhen the screen goes black, remove the USB stick." 11 64
+    systemctl reboot
+    exit 0
+fi
+
+# =========================================================== INSTALL
 items=()
 while read -r name size type; do
     [ "$type" = disk ] || continue
@@ -28,6 +133,11 @@ while read -r name size type; do
 done < <(lsblk -dn -e 7,11 -o NAME,SIZE,TYPE)
 
 [ ${#items[@]} -gt 0 ] || { whiptail --title "$T" --msgbox "No internal disk found." 8 50; exit 1; }
+
+if blkid -t LABEL=jellyfin-os >/dev/null 2>&1; then
+    whiptail --title "$T" --yes-button "Install anyway" --no-button "Back" --defaultno --yesno \
+      "Jellyfin OS is already installed on this computer.\n\nTo get the new version AND keep your settings, go back and choose\n\"Update the Jellyfin OS on this computer\" instead.\n\nInstalling erases everything." 13 74 || exit 0
+fi
 
 disk=$(whiptail --title "$T" --menu "Which disk should Jellyfin OS be installed on?\n\nEVERYTHING on that disk will be erased." \
     18 70 6 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
@@ -69,27 +179,21 @@ UUID=$(blkid -s UUID -o value "${P}3")  /          ext4  errors=remount-ro  0 1
 UUID=$(blkid -s UUID -o value "${P}2")  /boot/efi  vfat  umask=0077         0 1
 EOF
 : > "$TGT/etc/machine-id"
-for m in dev dev/pts proc sys run; do mount --bind /$m "$TGT/$m"; done
-[ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$TGT/sys/firmware/efi/efivars"
-# Keep the server the user already picked
-if [ -s /home/jellyfin/.config/jellyfin-os/server ]; then
-    mkdir -p "$TGT/home/jellyfin/.config/jellyfin-os"
-    cp /home/jellyfin/.config/jellyfin-os/server "$TGT/home/jellyfin/.config/jellyfin-os/"
-fi
-# Keep Tailscale (app + login) if it was set up from the USB stick
+# Keep what was already set up while running from the USB stick
+carry /home/jellyfin/.config/jellyfin-os
+carry /home/jellyfin/.local/share/jellyfin-os
+carry /var/lib/bluetooth
+carry /var/lib/jellyfin-os
 if [ -x /usr/local/bin/tailscaled ]; then
     cp -a /usr/local/bin/tailscale /usr/local/bin/tailscaled "$TGT/usr/local/bin/"
-    [ -d /var/lib/tailscale ] && mkdir -p "$TGT/var/lib" && cp -a /var/lib/tailscale "$TGT/var/lib/"
+    carry /var/lib/tailscale
 fi
-# Keep paired Bluetooth speakers
-[ -d /var/lib/bluetooth ] && cp -a /var/lib/bluetooth "$TGT/var/lib/"
-chroot "$TGT" /bin/bash -ex <<'EOF'
-chown -R jellyfin:jellyfin /home/jellyfin
-DEBIAN_FRONTEND=noninteractive dpkg --purge casper || true
-rm -f /etc/systemd/system/getty@tty1.service.d/live.conf
-rm -f /boot/initrd.img-*
-update-initramfs -c -k all
-EOF
+grep -q '^jellyfin:[^!*]' /etc/shadow && {
+    grep '^jellyfin:' /etc/shadow > /tmp/jfos-shadow
+    awk -F: 'NR==FNR{keep[$1]=$0; next} ($1 in keep){print keep[$1]; next} {print}' \
+        /tmp/jfos-shadow "$TGT/etc/shadow" > /tmp/jfos-shadow.new && cat /tmp/jfos-shadow.new > "$TGT/etc/shadow"
+}
+finish_system || exit 1
 chroot "$TGT" grub-install --target=i386-pc "$DEV" || exit 1
 chroot "$TGT" grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram || exit 1
 chroot "$TGT" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=JellyfinOS || true
@@ -98,6 +202,6 @@ sync
 ) >>"$LOG" 2>&1 || fail "Could not install the boot loader."
 
 cp "$LOG" "$TGT/var/log/" 2>/dev/null
-umount -R "$TGT" 2>/dev/null
-whiptail --title "$T" --msgbox "Jellyfin OS is installed on $DEV.\n\nPress Enter to restart.\nWhen the screen goes black, remove the USB stick." 11 60
+cleanup
+whiptail --title "$T" --msgbox "Jellyfin OS $NEWVER is installed on $DEV.\n\nPress Enter to restart.\nWhen the screen goes black, remove the USB stick." 11 60
 systemctl reboot

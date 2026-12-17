@@ -10,9 +10,14 @@ export LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8
 ACTION="${XDG_RUNTIME_DIR:-/tmp}/jellyfin-os-action"
 mkdir -p "$CONF"
 
-# "Install Jellyfin OS" boot menu entry
+# "Install" / "Update" entries of the USB boot menu
 if grep -qw 'jellyfin-os.install' /proc/cmdline; then
     sudo /usr/local/sbin/jellyfin-install
+    sudo /usr/bin/systemctl reboot
+    exit
+fi
+if grep -qw 'jellyfin-os.update' /proc/cmdline; then
+    sudo /usr/local/sbin/jellyfin-install --update
     sudo /usr/bin/systemctl reboot
     exit
 fi
