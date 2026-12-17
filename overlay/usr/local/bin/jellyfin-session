@@ -67,6 +67,7 @@ while true; do
 
     case "$act" in
         setup)    /usr/local/bin/jellyfin-setup --change ;;
+        setup:*)  /usr/local/bin/jellyfin-setup --open "${act#setup:}" ;;   # quick panel shortcuts
         poweroff) sudo /usr/bin/systemctl poweroff; sleep 60 ;;
         reboot)   sudo /usr/bin/systemctl reboot; sleep 60 ;;
         *)        sleep 2 ;;   # crashed or closed: just start it again

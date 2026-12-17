@@ -1,14 +1,38 @@
 #!/bin/bash
-# Jellyfin OS setup screen: pick the Jellyfin server, set up Wi-Fi, install, power.
+# Jellyfin OS settings. Opens with Ctrl+Alt+S (or from the F12 quick panel), and on first start.
+#   jellyfin-setup            first start: pick a server (if none yet), else the menu
+#   jellyfin-setup --change   the settings menu
+#   jellyfin-setup --open X   one page (sound, network, display, updates, system)
 CONF="$HOME/.config/jellyfin-os"
 mkdir -p "$CONF"
 export NEWT_COLORS='root=,black window=,black border=magenta,black title=brightmagenta,black
 textbox=white,black button=black,magenta actbutton=white,magenta
 listbox=white,black actlistbox=black,cyan actsellistbox=black,cyan entry=white,black'
-T="Jellyfin OS"
+VERSION=$(cat /etc/jellyfin-os/version 2>/dev/null || echo "")
+T="Jellyfin OS $VERSION"
 LIVE=0; [ -f /cdrom/casper/filesystem.squashfs ] && LIVE=1
 
-save() {
+# ---------------------------------------------------------------- helpers
+menu() {            # menu "text" height item desc ...  -> prints the choice
+    local text="$1" h="$2"; shift 2
+    whiptail --title "$T" --nocancel --menu "$text" "$h" 78 $(( ($# / 2) > 12 ? 12 : ($# / 2) )) "$@" 3>&1 1>&2 2>&3
+}
+msg() { whiptail --title "$T" --msgbox "$1" "${2:-12}" 74; }
+pause() { echo; read -rp "  Press Enter to go back..." _; }
+
+server_now() { cat "$CONF/server" 2>/dev/null || echo "not set"; }
+tvname_now() { cat "$CONF/name" 2>/dev/null || echo "Jellyfin OS"; }
+res_now() { cat "$CONF/resolution" 2>/dev/null || echo "automatic"; }
+saver_now() {
+    local m; m=$(cat "$CONF/screensaver" 2>/dev/null || echo 10)
+    [ "$m" = 0 ] && echo "off" || echo "after $m min"
+}
+password_set() { [ "$(sudo /usr/local/sbin/jellyfin-password status 2>/dev/null)" = set ]; }
+ssh_now() { sudo /usr/local/sbin/jellyfin-ssh status 2>/dev/null || echo off; }
+lan_ips() { ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^tailscale/ {split($4,a,"/"); printf "%s ", a[1]}'; }
+ts_ip() { [ -x /usr/local/bin/tailscale ] && /usr/local/bin/tailscale ip -4 2>/dev/null | head -1; }
+
+save_server() {
     local a="$1"
     a="${a%/}"
     [[ "$a" =~ ^https?:// ]] || a="http://$a"
@@ -17,22 +41,63 @@ save() {
     printf '%s\n' "$a" > "$CONF/server"
 }
 
-rename() {
-    local cur; cur=$(cat "$CONF/name" 2>/dev/null)
-    local n
-    n=$(whiptail --title "$T" --inputbox \
-        "Name this TV. This is the name your phone shows when you cast\nand in your Jellyfin server's device list.\n\nExample: Living Room TV" \
-        13 70 "${cur:-Living Room TV}" 3>&1 1>&2 2>&3) || return 1
-    n=$(printf '%s' "$n" | tr -d '"\\' | cut -c1-40)
-    [ -n "$n" ] && printf '%s\n' "$n" > "$CONF/name"
+# ---------------------------------------------------------------- server
+type_server() {
+    local cur; cur=$(cat "$CONF/server" 2>/dev/null)
+    local a
+    a=$(whiptail --title "$T" --inputbox \
+        "Type your Jellyfin server address.\n\nExamples: 192.168.1.20:8096   http://myserver:8096\n          your server's Tailscale name or 100.x.x.x address" \
+        13 74 "${cur:-http://}" 3>&1 1>&2 2>&3) || return 1
+    [ -n "$a" ] && [ "$a" != "http://" ] && save_server "$a"
 }
 
-resolution() {
-    local cur; cur=$(cat "$CONF/resolution" 2>/dev/null)
+# Returns 0 once a server is chosen. $1=first: first-start version with extra items.
+pick_server() {
+    while true; do
+        clear; echo; echo "  Looking for Jellyfin servers on your network..."
+        nm-online -q -t 15 >/dev/null 2>&1
+        local servers items=() n=0
+        servers=$(/usr/local/bin/jellyfin-discover 2>/dev/null)
+        while IFS='|' read -r name addr; do
+            [ -z "$addr" ] && continue
+            n=$((n+1)); items+=("$addr" "$name")
+        done <<< "$servers"
+        items+=("manual" "Type a server address")
+        items+=("rescan" "Search again")
+        items+=("tailscale" "Connect Tailscale first (if your server is on Tailscale)")
+        if [ "$1" = first ]; then
+            items+=("settings" "Other settings")
+            [ "$LIVE" = 1 ] && items+=("install" "Install Jellyfin OS to this computer's disk")
+            [ "$LIVE" = 1 ] && items+=("update" "Update the Jellyfin OS on this computer (keeps settings)")
+            items+=("poweroff" "Shut down")
+        else
+            items+=("back" "Back")
+        fi
+        local text
+        if [ "$n" -gt 0 ]; then text="Found $n Jellyfin server(s). Pick one:"
+        else text="No Jellyfin server found automatically.\nCheck the network cable, connect Tailscale, or type the address."; fi
+        [ -s "$CONF/server" ] && text="$text\n\nCurrent server: $(server_now)"
+        local choice; choice=$(menu "$text" 22 "${items[@]}")
+        case "$choice" in
+            manual)    type_server && return 0 ;;
+            rescan)    ;;
+            tailscale) sudo /usr/local/sbin/jellyfin-tailscale ;;
+            settings)  main_menu; [ -s "$CONF/server" ] && return 0 ;;
+            install)   sudo /usr/local/sbin/jellyfin-install ;;
+            update)    sudo /usr/local/sbin/jellyfin-install --update ;;
+            poweroff)  sudo /usr/bin/systemctl poweroff; sleep 60 ;;
+            back)      return 1 ;;
+            http*)     save_server "$choice"; return 0 ;;   # a discovered server
+        esac
+    done
+}
+
+# ---------------------------------------------------------------- display
+set_resolution() {
     local r
-    r=$(whiptail --title "$T" --default-item "${cur:-720p}" --menu \
+    r=$(whiptail --title "$T" --default-item "$(cat "$CONF/resolution" 2>/dev/null || echo 720p)" --menu \
         "Screen resolution for Jellyfin.\n\nWithout a graphics card the processor draws every pixel, so a lower\nresolution scrolls much more smoothly. Your TV scales it up to fill the screen." \
-        17 76 4 \
+        17 78 4 \
         720p   "1280 x 720   - smoothest (recommended without a graphics card)" \
         900p   "1600 x 900   - in between" \
         1080p  "1920 x 1080  - sharpest, slower" \
@@ -41,64 +106,232 @@ resolution() {
     printf '%s\n' "$r" > "$CONF/resolution"
 }
 
+set_screensaver() {
+    local cur r; cur=$(cat "$CONF/screensaver" 2>/dev/null || echo 10)
+    r=$(whiptail --title "$T" --default-item "$cur" --menu \
+        "Screensaver: when nothing is playing and nobody touches the keyboard or\nmouse, show your Continue Watching and Next Up shows, then recently\nadded and the rest of your library. Press any key to wake up." \
+        18 78 6 \
+        2  "After 2 minutes" 5 "After 5 minutes" 10 "After 10 minutes" \
+        15 "After 15 minutes" 30 "After 30 minutes" 0 "Off" \
+        3>&1 1>&2 2>&3) || return 1
+    printf '%s\n' "$r" > "$CONF/screensaver"
+}
+
+set_tvname() {
+    local n
+    n=$(whiptail --title "$T" --inputbox \
+        "Name this TV. This is the name your phone shows when you cast\nand in your Jellyfin server's device list.\n\nExample: Living Room TV" \
+        13 74 "$(cat "$CONF/name" 2>/dev/null || echo "Living Room TV")" 3>&1 1>&2 2>&3) || return 1
+    n=$(printf '%s' "$n" | tr -d '"\\' | cut -c1-40)
+    [ -n "$n" ] && printf '%s\n' "$n" > "$CONF/name"
+}
+
+display_menu() {
+    while true; do
+        case "$(menu "Display" 16 \
+            resolution "Screen resolution: $(res_now)" \
+            screensaver "Screensaver: $(saver_now)" \
+            name "TV name: $(tvname_now)" \
+            back "Back")" in
+            resolution)  set_resolution ;;
+            screensaver) set_screensaver ;;
+            name)        set_tvname ;;
+            *)           return ;;
+        esac
+    done
+}
+
+# ---------------------------------------------------------------- network
+remote_access() {
+    if [ "$(ssh_now)" = on ]; then
+        whiptail --title "$T" --yesno "Remote access (SSH) is ON.\n\nFrom another computer:\n   ssh jellyfin@$(lan_ips | awk '{print $1}')\n$( [ -n "$(ts_ip)" ] && echo "   ssh jellyfin@$(ts_ip)   (over Tailscale)")\n\nTurn it off?" 16 74 \
+            && sudo /usr/local/sbin/jellyfin-ssh off >/dev/null
+        return
+    fi
+    if ! password_set; then
+        msg "Remote access needs an admin password, so nobody else on your network\ncan log in. Set one now." 10 || true
+        set_password || return
+    fi
+    whiptail --title "$T" --yesno "Turn on remote access (SSH)?\n\nYou can then log in from another computer with the user \"jellyfin\"\nand your admin password, to run commands or copy files." 12 74 || return
+    sudo /usr/local/sbin/jellyfin-ssh on >/dev/null
+    msg "Remote access is ON.\n\nFrom another computer:\n   ssh jellyfin@$(lan_ips | awk '{print $1}')\n$( [ -n "$(ts_ip)" ] && echo "   ssh jellyfin@$(ts_ip)   (over Tailscale)")" 13
+}
+
+network_menu() {
+    while true; do
+        local ts="not set up"
+        if [ -x /usr/local/bin/tailscale ]; then ts=$(ts_ip); ts=${ts:-not connected}; fi
+        case "$(menu "Network\n\nThis box's address: $(lan_ips)" 18 \
+            server "Jellyfin server: $(server_now)" \
+            tailscale "Tailscale VPN: $ts" \
+            ssh "Remote access (SSH): $(ssh_now)" \
+            back "Back")" in
+            server)    pick_server ;;
+            tailscale) sudo /usr/local/sbin/jellyfin-tailscale ;;
+            ssh)       remote_access ;;
+            *)         return ;;
+        esac
+    done
+}
+
+# ---------------------------------------------------------------- updates
+updates_menu() {
+    while true; do
+        local items=(packages "Update Ubuntu packages now (apt update + upgrade)"
+                     how "How to update Jellyfin OS itself")
+        [ "$LIVE" = 1 ] && items+=(installed "Update the Jellyfin OS installed on this computer")
+        items+=(back "Back")
+        case "$(menu "Updates" 15 "${items[@]}")" in
+            packages)
+                if [ "$LIVE" = 1 ]; then
+                    msg "You're running from the USB stick: updates are lost when you switch off.\nInstall Jellyfin OS to the disk first." 9
+                fi
+                sudo /usr/local/sbin/jellyfin-update-packages ;;
+            how) msg "Jellyfin OS updates come as a new ISO file.\n\n1. Put the new ISO on the USB stick (balenaEtcher or Rufus).\n2. Start this computer from the USB stick (F9 at power-on).\n3. In the menu pick \"Update Jellyfin OS on this computer\".\n\nYour server, Jellyfin login, TV name, screen settings, Tailscale,\nBluetooth speakers and admin password are kept." 17 ;;
+            installed) sudo /usr/local/sbin/jellyfin-install --update ;;
+            *) return ;;
+        esac
+    done
+}
+
+# ---------------------------------------------------------------- system
+set_password() {
+    local a b
+    if password_set; then
+        clear; echo; echo "  Change the admin password. Type the CURRENT password first."; echo
+        passwd; pause; return
+    fi
+    a=$(whiptail --title "$T" --passwordbox "Create an admin password.\n\nYou'll need it for 'sudo' in the terminal and for remote access.\nAt least 4 characters." 12 74 3>&1 1>&2 2>&3) || return 1
+    b=$(whiptail --title "$T" --passwordbox "Type the same password again." 9 74 3>&1 1>&2 2>&3) || return 1
+    if [ "$a" != "$b" ]; then msg "The passwords didn't match. Nothing was changed." 8; return 1; fi
+    if [ "${#a}" -lt 4 ]; then msg "Too short: use at least 4 characters." 8; return 1; fi
+    if printf '%s\n' "$a" | sudo /usr/local/sbin/jellyfin-password set >/dev/null; then
+        msg "Admin password set." 7
+    else
+        msg "Couldn't set the password." 7; return 1
+    fi
+}
+
+terminal() {
+    if ! password_set; then
+        if whiptail --title "$T" --yesno "To use 'sudo' (for example 'sudo apt update') you need an admin\npassword. Create one now?" 10 74; then
+            set_password
+        fi
+    fi
+    clear
+    cat <<'EOF'
+
+  JELLYFIN OS TERMINAL
+  Type  exit  to go back to the settings menu.
+
+  Examples:
+    sudo apt update && sudo apt upgrade     update Ubuntu packages
+    ip addr                                 network addresses
+    cat ~/.local/state/jellyfin-os/kiosk.log    Jellyfin screen log
+
+EOF
+    cd ~ && bash --rcfile ~/.bashrc -i
+}
+
+about() {
+    local gpu="none - the processor draws the screen (software mode)"
+    ls /dev/dri/renderD* >/dev/null 2>&1 && gpu="graphics driver active ($(basename "$(readlink /sys/class/drm/renderD128/device/driver 2>/dev/null)" 2>/dev/null))"
+    local t; t=$(mktemp)
+    {
+        echo "Jellyfin OS $VERSION"
+        echo "$(. /etc/os-release; echo "$PRETTY_NAME"), Linux $(uname -r)"
+        [ "$LIVE" = 1 ] && echo "Running from the USB stick (live mode)"
+        echo
+        echo "Jellyfin server:    $(server_now)"
+        echo "TV name:            $(tvname_now)"
+        echo "Network address:    $(lan_ips)"
+        echo "Tailscale address:  $(ts_ip || true)"
+        echo "Remote access:      $(ssh_now)"
+        echo
+        echo "Processor:          $(awk -F': ' '/model name/{print $2; exit}' /proc/cpuinfo) ($(nproc) cores)"
+        echo "Memory:             $(free -h | awk '/Mem:/{print $2" total, "$7" free"}')"
+        echo "Disk:               $(df -h / | awk 'NR==2{print $3" used of "$2}')"
+        echo "Graphics:           $gpu"
+        echo "Screen resolution:  $(res_now)"
+        echo "Up since:           $(uptime -s)"
+    } > "$t"
+    whiptail --title "About this box" --textbox "$t" 24 90
+    rm -f "$t"
+}
+
 show_log() {
     local L="$HOME/.local/state/jellyfin-os/kiosk.log" t
     t=$(mktemp)
-    if [ -s "$L" ]; then
-        grep -v 'libseat\|INFO\]\|^$' "$L" | tail -n 300 > "$t"
-    fi
+    [ -s "$L" ] && grep -v 'libseat\|INFO\]\|^$\|MESA' "$L" | tail -n 300 > "$t"
     [ -s "$t" ] || echo "No errors logged." > "$t"
     whiptail --title "Error log (latest at the bottom)" --scrolltext --textbox "$t" 30 110
     rm -f "$t"
 }
 
-manual() {
-    local cur; cur=$(cat "$CONF/server" 2>/dev/null)
-    local a
-    a=$(whiptail --title "$T" --inputbox \
-        "Type your Jellyfin server address.\n\nExample: 192.168.1.20:8096 or http://myserver:8096" \
-        12 70 "${cur:-http://}" 3>&1 1>&2 2>&3) || return 1
-    [ -n "$a" ] && [ "$a" != "http://" ] && save "$a"
+system_menu() {
+    while true; do
+        local pw="not set"; password_set && pw="set"
+        case "$(menu "System" 19 \
+            terminal "Terminal" \
+            password "Admin password: $pw" \
+            about "About this box" \
+            log "Error log" \
+            restart "Restart the computer" \
+            poweroff "Shut down" \
+            back "Back")" in
+            terminal) terminal ;;
+            password) set_password ;;
+            about)    about ;;
+            log)      show_log ;;
+            restart)  sudo /usr/bin/systemctl reboot; sleep 60 ;;
+            poweroff) sudo /usr/bin/systemctl poweroff; sleep 60 ;;
+            *)        return ;;
+        esac
+    done
 }
 
-while true; do
-    clear
-    echo; echo "  Looking for Jellyfin servers on your network..."
-    nm-online -q -t 15 >/dev/null 2>&1
-    servers=$(/usr/local/bin/jellyfin-discover 2>/dev/null)
+# ---------------------------------------------------------------- main menu
+main_menu() {
+    while true; do
+        local items=()
+        [ -s "$CONF/server" ] && items+=(back "Back to Jellyfin")
+        items+=(server "Jellyfin server: $(server_now)"
+                display "Display: resolution, screensaver, TV name"
+                sound "Sound and Bluetooth speakers"
+                network "Network, Tailscale and remote access"
+                updates "Updates"
+                system "System: terminal, password, about, error log")
+        [ "$LIVE" = 1 ] && items+=(install "Install Jellyfin OS to this computer's disk"
+                                   update "Update the Jellyfin OS on this computer (keeps settings)")
+        items+=(poweroff "Shut down")
+        case "$(menu "Settings          (Ctrl+Alt+S any time; F12 opens the quick panel)" 22 "${items[@]}")" in
+            back)     return 0 ;;
+            server)   pick_server ;;
+            display)  display_menu ;;
+            sound)    /usr/local/bin/jellyfin-bluetooth ;;
+            network)  network_menu ;;
+            updates)  updates_menu ;;
+            system)   system_menu ;;
+            install)  sudo /usr/local/sbin/jellyfin-install ;;
+            update)   sudo /usr/local/sbin/jellyfin-install --update ;;
+            poweroff) sudo /usr/bin/systemctl poweroff; sleep 60 ;;
+        esac
+    done
+}
 
-    items=(); n=0
-    while IFS='|' read -r name addr; do
-        [ -z "$addr" ] && continue
-        n=$((n+1)); items+=("$addr" "$name")
-    done <<< "$servers"
-    items+=("manual" "Type a server address")
-    items+=("rescan" "Search again")
-    items+=("name" "TV name: $(cat "$CONF/name" 2>/dev/null || echo "Jellyfin OS")")
-    items+=("screen" "Screen resolution: $(cat "$CONF/resolution" 2>/dev/null || echo "automatic")")
-    items+=("bluetooth" "Bluetooth speakers")
-    items+=("tailscale" "Tailscale VPN")
-    items+=("log" "Error log")
-    [ "$LIVE" = 1 ] && items+=("install" "Install Jellyfin OS to this computer's disk")
-    [ "$1" = "--change" ] && [ -s "$CONF/server" ] && items+=("back" "Back to Jellyfin")
-    items+=("poweroff" "Shut down")
-
-    if [ "$n" -gt 0 ]; then msg="Found $n Jellyfin server(s). Pick one:"
-    else msg="No Jellyfin server found automatically.\nCheck the network cable, connect Tailscale, or type the address."; fi
-    [ -s "$CONF/server" ] && msg="$msg\n\nCurrent server: $(cat "$CONF/server")"
-
-    choice=$(whiptail --title "$T" --nocancel --menu "$msg" 22 76 10 "${items[@]}" 3>&1 1>&2 2>&3)
-    case "$choice" in
-        manual)   manual && exit 0 ;;
-        rescan)   ;;
-        name)     rename ;;
-        log)      show_log ;;
-        screen)   resolution ;;
-        bluetooth) /usr/local/bin/jellyfin-bluetooth ;;
-        tailscale) sudo /usr/local/sbin/jellyfin-tailscale ;;
-        install)  sudo /usr/local/sbin/jellyfin-install ;;
-        back)     exit 0 ;;
-        poweroff) sudo /usr/bin/systemctl poweroff; sleep 60 ;;
-        http*)    save "$choice"; exit 0 ;;
+if [ "$1" = "--open" ] && [ -s "$CONF/server" ]; then
+    # opened from the quick panel: go straight to one page, then back to Jellyfin
+    case "$2" in
+        sound)   /usr/local/bin/jellyfin-bluetooth ;;
+        network) network_menu ;;
+        display) display_menu ;;
+        updates) updates_menu ;;
+        system)  system_menu ;;
+        *)       main_menu ;;
     esac
-done
+elif [ "$1" = "--change" ] && [ -s "$CONF/server" ]; then
+    main_menu
+else
+    until pick_server first; do :; done
+fi
+exit 0
