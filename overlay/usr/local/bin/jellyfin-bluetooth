@@ -1,0 +1,96 @@
+#!/bin/bash
+# Bluetooth speakers menu for Jellyfin OS.
+T="Bluetooth speakers"
+BT="timeout 15 sudo /usr/bin/bluetoothctl"
+BTLONG="timeout 45 sudo /usr/bin/bluetoothctl"
+
+has_adapter() { ls /sys/class/bluetooth 2>/dev/null | grep -q '^hci'; }
+
+use_bt_audio() {
+    # Make the Bluetooth speaker the sound output once it appears.
+    for _ in $(seq 1 15); do
+        sink=$(pactl list short sinks 2>/dev/null | awk '/bluez_output/{print $2; exit}')
+        if [ -n "$sink" ]; then rm -f "$HOME/.config/jellyfin-os/prefer-tv"; pactl set-default-sink "$sink"; return 0; fi
+        sleep 1
+    done
+    return 1
+}
+
+name_of() { $BT info "$1" 2>/dev/null | awk -F': ' '/Name:/{print $2; exit}'; }
+
+pair_new() {
+    whiptail --title "$T" --msgbox "Turn on your speaker and put it in pairing mode\n(usually: hold its Bluetooth button until the light flashes).\n\nThen press Enter. Searching takes about 15 seconds." 12 70
+    $BT power on >/dev/null 2>&1
+    (
+        timeout 20 sudo /usr/bin/bluetoothctl --timeout 15 scan on >/dev/null 2>&1 &
+        for i in $(seq 1 15); do echo $((i * 100 / 15)); sleep 1; done
+        wait
+    ) | whiptail --title "$T" --gauge "Searching for Bluetooth devices..." 8 60 0
+
+    items=()
+    while read -r _ mac name; do
+        [ -z "$mac" ] && continue
+        # skip devices with no real name (shown as their address)
+        [[ "$name" =~ ^([0-9A-F]{2}-){5}[0-9A-F]{2}$ ]] && continue
+        items+=("$mac" "$name")
+    done < <($BT devices 2>/dev/null)
+
+    if [ ${#items[@]} -eq 0 ]; then
+        whiptail --title "$T" --msgbox "No Bluetooth devices found.\n\nMake sure the speaker is in pairing mode and close by, then try again." 10 70
+        return
+    fi
+    mac=$(whiptail --title "$T" --menu "Pick your speaker:" 20 70 10 "${items[@]}" 3>&1 1>&2 2>&3) || return
+    connect "$mac" pair
+}
+
+connect() {
+    local mac="$1" name; name=$(name_of "$mac")
+    {
+        echo 20; [ "$2" = pair ] && $BTLONG pair "$mac" >/dev/null 2>&1
+        echo 50; $BT trust "$mac" >/dev/null 2>&1
+        echo 70; $BTLONG connect "$mac" >/dev/null 2>&1
+        echo 100
+    } | whiptail --title "$T" --gauge "Connecting to ${name:-$mac}..." 8 60 0
+    if $BT info "$mac" 2>/dev/null | grep -q "Connected: yes" && use_bt_audio; then
+        whiptail --title "$T" --msgbox "Connected to ${name:-$mac}.\n\nSound now plays through this speaker. It will reconnect automatically when it's switched on." 11 70
+    else
+        whiptail --title "$T" --msgbox "Couldn't connect to ${name:-$mac}.\n\nSwitch the speaker off and on, put it in pairing mode again, and retry." 10 70
+    fi
+}
+
+if ! has_adapter; then
+    sudo /usr/bin/systemctl start bluetooth >/dev/null 2>&1; sleep 2
+fi
+if ! has_adapter; then
+    whiptail --title "$T" --msgbox "No Bluetooth adapter found in this computer.\n\nPlug in a USB Bluetooth adapter, wait a few seconds and try again." 10 70
+    exit 0
+fi
+$BT power on >/dev/null 2>&1
+
+while true; do
+    items=("new" "Pair a new speaker")
+    while read -r _ mac name; do
+        [ -z "$mac" ] && continue
+        st="not connected"; $BT info "$mac" 2>/dev/null | grep -q "Connected: yes" && st="connected"
+        items+=("$mac" "$name ($st)")
+    done < <($BT devices Paired 2>/dev/null)
+    items+=("tv" "Play sound through the TV / HDMI instead")
+    items+=("back" "Back")
+
+    choice=$(whiptail --title "$T" --nocancel --menu "Paired speakers are listed below. Pick one to connect or remove it." 20 74 10 "${items[@]}" 3>&1 1>&2 2>&3)
+    case "$choice" in
+        new)  pair_new ;;
+        tv)   for mac in $($BT devices Connected 2>/dev/null | awk '{print $2}'); do $BT disconnect "$mac" >/dev/null 2>&1; done
+              sink=$(pactl list short sinks 2>/dev/null | awk '!/bluez_output/{print $2; exit}')
+              [ -n "$sink" ] && pactl set-default-sink "$sink"
+              touch "$HOME/.config/jellyfin-os/prefer-tv"
+              whiptail --title "$T" --msgbox "Sound will play through the TV / HDMI." 8 50 ;;
+        back|"") exit 0 ;;
+        *)
+            act=$(whiptail --title "$T" --menu "$(name_of "$choice")" 12 60 3 connect "Connect" remove "Forget this speaker" back "Back" 3>&1 1>&2 2>&3)
+            case "$act" in
+                connect) connect "$choice" ;;
+                remove)  $BT remove "$choice" >/dev/null 2>&1 ;;
+            esac ;;
+    esac
+done
