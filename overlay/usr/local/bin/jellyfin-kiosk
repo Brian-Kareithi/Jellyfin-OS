@@ -5,10 +5,12 @@ GTK3 is used on purpose: without a GPU it copies finished frames to the screen
 with much less CPU work than GTK4 (measured: about 40% less for this window).
 
 Keys:  F5 reload | Alt+Left / Backspace-key "Back" go back
-       Ctrl+Alt+S settings (server, Bluetooth speakers, Tailscale) | Ctrl+Alt+P power off | Ctrl+Alt+R restart
+       F12 quick panel | Ctrl+Alt+S settings | Ctrl+Alt+P power off | Ctrl+Alt+R restart
+       volume keys change the volume
 """
 import json
 import os
+import re
 import ssl
 import subprocess
 import sys
@@ -31,7 +33,7 @@ ACTION_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "jellyfin-
 SOFTWARE = os.environ.get("JELLYFIN_OS_SOFTWARE") == "1"
 NAME_FILE = os.path.expanduser("~/.config/jellyfin-os/name")
 APP_NAME = "Jellyfin OS"
-APP_VERSION = "1.2"
+APP_VERSION = "1.3"
 
 
 def device_name():
@@ -96,7 +98,7 @@ LOADING_PAGE = """<!doctype html><html><head><meta charset="utf-8"><style>
 </style></head><body><div class="box">
 <div class="logo">Jellyfin OS</div><div class="spin"></div>
 <div id="status">Starting up&hellip;</div><div id="detail"></div></div>
-<div class="keys">Ctrl+Alt+S: settings &nbsp;&middot;&nbsp; Ctrl+Alt+P: power off</div>
+<div class="keys">F12: quick panel &nbsp;&middot;&nbsp; Ctrl+Alt+S: settings &nbsp;&middot;&nbsp; Ctrl+Alt+P: power off</div>
 <script>function setStatus(s,d){document.getElementById('status').textContent=s;
 document.getElementById('detail').textContent=d||'';}</script></body></html>"""
 
@@ -112,6 +114,198 @@ FAST_CSS = """
   scroll-behavior: auto !important;
 }
 """
+
+
+# Screensaver + mouse pointer auto-hide, injected into the Jellyfin pages.
+# After the chosen idle time, when nothing is playing, it shows full-screen
+# backdrops: Continue Watching, then Next Up, then Recently Added, then random
+# items from the library, using the login the Jellyfin web app already has.
+SCREENSAVER_JS = """
+(function () {
+  var MINUTES = __MINUTES__, VERSION = "__VERSION__";
+
+  // ---- hide the mouse pointer after 3 seconds without movement
+  var st = document.createElement('style');
+  st.textContent = 'html.jfos-nocursor, html.jfos-nocursor * { cursor: none !important; }';
+  (document.head || document.documentElement).appendChild(st);
+  var cursorTimer = null;
+  function showCursor() {
+    document.documentElement.classList.remove('jfos-nocursor');
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(function () {
+      document.documentElement.classList.add('jfos-nocursor');
+    }, 3000);
+  }
+  window.addEventListener('mousemove', showCursor, true);
+  showCursor();
+
+  if (!MINUTES) return;
+
+  // ---- screensaver
+  var last = Date.now(), active = false, box = null, items = [], idx = 0, fails = 0;
+  var timer = null, clockTimer = null, img, logoImg, label, ttl, sub, ov, clock;
+
+  function wake(e) {
+    last = Date.now();
+    if (active) {
+      stop();
+      if (e && e.type !== 'mousemove') { e.preventDefault(); e.stopPropagation(); }
+    }
+  }
+  ['keydown', 'mousedown', 'wheel', 'touchstart', 'mousemove'].forEach(function (t) {
+    window.addEventListener(t, wake, true);
+  });
+
+  function playing() {
+    var m = document.querySelectorAll('video, audio');
+    for (var i = 0; i < m.length; i++) if (!m[i].paused && !m[i].ended) return true;
+    return false;
+  }
+  setInterval(function () {
+    if (active) return;
+    if (playing()) { last = Date.now(); return; }
+    if (Date.now() - last >= MINUTES * 60000) start();
+  }, 5000);
+
+  function creds() {
+    try {
+      var c = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}');
+      var l = c.Servers || [];
+      for (var i = 0; i < l.length; i++) if (l[i].AccessToken && l[i].UserId) return l[i];
+    } catch (e) {}
+    return null;
+  }
+  function api(path) {
+    var s = creds();
+    if (!s) return Promise.resolve(null);
+    var auth = 'MediaBrowser Client="Jellyfin OS", Device="Jellyfin OS", DeviceId="' +
+      (localStorage.getItem('_deviceId2') || 'jellyfin-os') + '", Version="' + VERSION +
+      '", Token="' + s.AccessToken + '"';
+    return fetch(path, { headers: { 'Authorization': auth } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  }
+  function backdrop(it) {
+    var q = '&maxWidth=1280&quality=80';
+    if (it.BackdropImageTags && it.BackdropImageTags.length)
+      return '/Items/' + it.Id + '/Images/Backdrop/0?tag=' + it.BackdropImageTags[0] + q;
+    if (it.ParentBackdropItemId && it.ParentBackdropImageTags && it.ParentBackdropImageTags.length)
+      return '/Items/' + it.ParentBackdropItemId + '/Images/Backdrop/0?tag=' + it.ParentBackdropImageTags[0] + q;
+    return null;
+  }
+  function logo(it) {
+    if (it.ImageTags && it.ImageTags.Logo)
+      return '/Items/' + it.Id + '/Images/Logo?tag=' + it.ImageTags.Logo + '&maxWidth=600';
+    if (it.ParentLogoItemId && it.ParentLogoImageTag)
+      return '/Items/' + it.ParentLogoItemId + '/Images/Logo?tag=' + it.ParentLogoImageTag + '&maxWidth=600';
+    return null;
+  }
+  function collect() {
+    var s = creds();
+    if (!s) return Promise.resolve([]);
+    var u = s.UserId, f = '&Fields=Overview&EnableImageTypes=Backdrop,Logo&ImageTypeLimit=1';
+    return Promise.all([
+      api('/Users/' + u + '/Items/Resume?Limit=12&MediaTypes=Video' + f),
+      api('/Shows/NextUp?UserId=' + u + '&Limit=12' + f),
+      api('/Users/' + u + '/Items/Latest?Limit=16&IncludeItemTypes=Series,Movie' + f),
+      api('/Users/' + u + '/Items?Recursive=true&IncludeItemTypes=Series,Movie&ImageTypes=Backdrop&SortBy=Random&Limit=40' + f)
+    ]).then(function (res) {
+      var labels = ['Continue watching', 'Next up', 'Recently added', 'From your library'];
+      var out = [], seen = {};
+      res.forEach(function (r, n) {
+        var l = Array.isArray(r) ? r : ((r && r.Items) || []);
+        l.forEach(function (it) {
+          var key = it.SeriesId || it.Id, b = backdrop(it);
+          if (seen[key] || !b) return;
+          seen[key] = 1;
+          out.push({ label: labels[n], item: it, img: b, logo: logo(it) });
+        });
+      });
+      return out;
+    });
+  }
+  function el(tag, css, parent) {
+    var e = document.createElement(tag);
+    e.style.cssText = css;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function build() {
+    box = el('div', 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:#000;' +
+                    'color:#fff;font-family:"Noto Sans",sans-serif;cursor:none;overflow:hidden');
+    img = el('img', 'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover', box);
+    el('div', 'position:absolute;top:0;left:0;right:0;bottom:0;background:linear-gradient(to top,' +
+              'rgba(0,0,0,.88) 0%,rgba(0,0,0,.4) 45%,rgba(0,0,0,0) 72%)', box);
+    var info = el('div', 'position:absolute;left:5%;right:30%;bottom:8%', box);
+    label = el('div', 'font-size:20px;letter-spacing:2px;text-transform:uppercase;color:#00a4dc;margin-bottom:12px', info);
+    logoImg = el('img', 'max-width:420px;max-height:140px;display:none;margin-bottom:12px', info);
+    ttl = el('div', 'font-size:48px;font-weight:700;line-height:1.1', info);
+    sub = el('div', 'font-size:24px;color:#ddd;margin-top:8px', info);
+    ov = el('div', 'font-size:20px;color:#bbb;margin-top:14px;line-height:1.45', info);
+    clock = el('div', 'position:absolute;top:5%;right:5%;font-size:44px;font-weight:300;' +
+                      'text-shadow:0 2px 8px #000', box);
+    document.body.appendChild(box);
+  }
+  function tick() {
+    if (clock) clock.textContent = new Date().toLocaleTimeString(navigator.language,
+      { hour: '2-digit', minute: '2-digit' });
+  }
+  function show() {
+    if (!active || !items.length) return;
+    var e = items[idx % items.length];
+    idx++;
+    var pre = new Image();
+    pre.onload = function () {
+      if (!active) return;
+      fails = 0;
+      var it = e.item;
+      img.src = pre.src;
+      label.textContent = e.label;
+      ttl.textContent = it.Type === 'Episode' ? it.SeriesName : it.Name;
+      sub.textContent = it.Type === 'Episode'
+        ? 'S' + (it.ParentIndexNumber || '?') + ':E' + (it.IndexNumber || '?') + '  \\u00b7  ' + it.Name
+        : (it.ProductionYear ? String(it.ProductionYear) : '');
+      var o = it.Overview || '';
+      ov.textContent = o.length > 220 ? o.slice(0, 217) + '\\u2026' : o;
+      if (e.logo) {
+        logoImg.onerror = function () { logoImg.style.display = 'none'; ttl.style.display = 'block'; };
+        logoImg.src = e.logo; logoImg.style.display = 'block'; ttl.style.display = 'none';
+      } else {
+        logoImg.style.display = 'none'; ttl.style.display = 'block';
+      }
+    };
+    pre.onerror = function () { if (active && ++fails < items.length) show(); };
+    pre.src = e.img;
+  }
+  function start() {
+    active = true;
+    collect().then(function (list) {
+      if (!active) return;
+      if (!list.length) { active = false; last = Date.now(); return; }  // not logged in / nothing to show
+      items = list; idx = 0; fails = 0;
+      build(); tick(); show();
+      timer = setInterval(show, 12000);
+      clockTimer = setInterval(tick, 10000);
+    });
+  }
+  function stop() {
+    active = false;
+    clearInterval(timer); clearInterval(clockTimer);
+    if (box && box.parentNode) box.parentNode.removeChild(box);
+    box = null; clock = null;
+    last = Date.now();
+  }
+})();
+"""
+SAVER_FILE = os.path.expanduser("~/.config/jellyfin-os/screensaver")
+
+
+def screensaver_minutes():
+    try:
+        with open(SAVER_FILE) as f:
+            return max(0.0, float(f.read().strip()))
+    except (OSError, ValueError):
+        return 10.0
 
 
 def network_up():
@@ -159,6 +353,335 @@ def leave(action):
     Gtk.main_quit()
 
 
+# ---------------------------------------------------------------- quick panel
+# Slides in from the right edge (move the mouse there, or press F12): clock,
+# network status, volume, and shortcuts to the settings. Hidden the rest of the
+# time, so it never covers Jellyfin or costs drawing work while you watch.
+PANEL_CSS = b"""
+#jfos-panel { background-color: #141414; border-left: 3px solid #aa5cc3; }
+#jfos-panel label { color: #dddddd; font-family: "Noto Sans", sans-serif; font-size: 15px; }
+#jfos-panel label.time { font-size: 40px; font-weight: 300; color: #ffffff; }
+#jfos-panel label.date { color: #999999; }
+#jfos-panel label.head { color: #00a4dc; font-size: 12px; font-weight: bold; }
+#jfos-panel label.dim { color: #888888; font-size: 13px; }
+#jfos-panel button { background-image: none; background-color: #262626; border: none;
+                     box-shadow: none; text-shadow: none; padding: 6px 12px; border-radius: 6px; }
+#jfos-panel button label { color: #eeeeee; font-size: 15px; }
+#jfos-panel button:hover, #jfos-panel button:focus { background-color: #00a4dc; }
+#jfos-panel button:hover label, #jfos-panel button:focus label { color: #000000; }
+#jfos-panel button.danger:hover, #jfos-panel button.danger:focus { background-color: #d9534f; }
+#jfos-panel scale trough { background-image: none; background-color: #333333; min-height: 8px;
+                           border-radius: 4px; border: none; }
+#jfos-panel scale highlight { background-image: none; background-color: #00a4dc; border-radius: 4px; border: none; }
+#jfos-panel scale slider { background-image: none; background-color: #ffffff; min-width: 18px;
+                           min-height: 18px; border-radius: 9px; border: none; box-shadow: none; }
+#jfos-osd { background-color: rgba(20, 20, 20, 0.92); color: #ffffff; font-family: "Noto Sans", sans-serif;
+            font-size: 22px; padding: 14px 22px; border-radius: 10px; border: 2px solid #00a4dc; }
+"""
+SINK = "@DEFAULT_AUDIO_SINK@"
+
+
+def run(cmd, timeout=3):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def get_volume():
+    """(percent, muted) of the current sound output, or (None, False)."""
+    out = run(["wpctl", "get-volume", SINK])          # e.g. "Volume: 0.45 [MUTED]"
+    m = re.search(r"Volume:\s*([\d.]+)", out)
+    if not m:
+        return None, False
+    return int(round(float(m.group(1)) * 100)), "MUTED" in out
+
+
+def set_volume(pct):
+    pct = max(0, min(100, int(pct)))
+    subprocess.Popen(["wpctl", "set-volume", "-l", "1.0", SINK, f"{pct / 100:.2f}"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def set_mute(state):            # True, False or "toggle"
+    arg = "toggle" if state == "toggle" else ("1" if state else "0")
+    subprocess.Popen(["wpctl", "set-mute", SINK, arg],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def output_name():
+    m = re.search(r'node\.description = "(.*)"', run(["wpctl", "inspect", SINK]))
+    return m.group(1) if m else ""
+
+
+def network_text():
+    iface = None
+    try:
+        with open("/proc/net/route") as f:
+            for line in f.readlines()[1:]:
+                parts = line.split()
+                if parts[1] == "00000000":
+                    iface = parts[0]
+                    break
+    except (OSError, IndexError):
+        pass
+    if not iface:
+        return "No network. Check the cable."
+    m = re.search(r"inet ([\d.]+)", run(["ip", "-4", "-o", "addr", "show", "dev", iface]))
+    kind = "Wired" if iface.startswith("e") else ("Wi-Fi" if iface.startswith("w") else iface)
+    return f"{kind}: connected" + (f"  \u00b7  {m.group(1)}" if m else "")
+
+
+def tailscale_text():
+    st = tailscale_state()
+    if st is None:
+        return "Tailscale: not set up"
+    if st == "Running":
+        ip = run(["/usr/local/bin/tailscale", "ip", "-4"]).split()
+        return "Tailscale: connected" + (f"  \u00b7  {ip[0]}" if ip else "")
+    return {"NeedsLogin": "Tailscale: logged out", "Stopped": "Tailscale: off"}.get(st, "Tailscale: connecting\u2026")
+
+
+class QuickPanel:
+    def __init__(self, kiosk, overlay):
+        self.k = kiosk
+        self.visible = False
+        self.updating = False
+        self.timer = None
+        self.osd_timer = None
+        css = Gtk.CssProvider()
+        css.load_from_data(PANEL_CSS)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        # A thin strip along the right edge: touching it with the mouse opens the panel
+        edge = Gtk.EventBox()
+        edge.set_size_request(4, -1)
+        edge.set_halign(Gtk.Align.END)
+        edge.set_valign(Gtk.Align.FILL)
+        edge.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        edge.connect("enter-notify-event", lambda *a: self.show())
+        edge.connect("motion-notify-event", lambda *a: self.show())
+        overlay.add_overlay(edge)
+
+        self.panel = Gtk.EventBox()
+        self.panel.set_name("jfos-panel")
+        self.panel.set_size_request(340, -1)
+        self.panel.set_halign(Gtk.Align.END)
+        self.panel.set_valign(Gtk.Align.FILL)
+        self.panel.set_no_show_all(True)
+        self.panel.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.panel.connect("leave-notify-event", self.on_leave)
+        self.panel.connect("enter-notify-event", self.on_enter)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(box, f"set_margin_{side}")(18 if side in ("top", "bottom") else 20)
+        self.panel.add(box)
+
+        self.time = self._label(box, "", "time")
+        self.date = self._label(box, "", "date")
+
+        self._label(box, "NETWORK", "head", top=10)
+        self.net = self._label(box, "\u2026")
+        self.ts = self._label(box, "")
+        self._button(box, "Network and Tailscale settings", lambda b: leave("setup:network"))
+
+        self._label(box, "VOLUME", "head", top=10)
+        self.out = self._label(box, "", "dim")
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._button(row, "\u2212", lambda b: self.volume_step(-5), expand=False)
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        self.scale.set_draw_value(False)
+        self.scale.set_hexpand(True)
+        self.scale.connect("value-changed", self.on_scale)
+        row.pack_start(self.scale, True, True, 0)
+        self._button(row, "+", lambda b: self.volume_step(5), expand=False)
+        box.pack_start(row, False, False, 0)
+        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.vol = Gtk.Label(label="")
+        self.vol.set_xalign(0)
+        self.vol.get_style_context().add_class("dim")
+        row2.pack_start(self.vol, True, True, 0)
+        self.mute_btn = self._button(row2, "Mute", lambda b: self.toggle_mute(), expand=False)
+        box.pack_start(row2, False, False, 0)
+
+        self._label(box, "JELLYFIN OS", "head", top=10)
+        self.first = self._button(box, "Settings", lambda b: leave("setup"))
+        self._button(box, "Bluetooth speakers", lambda b: leave("setup:sound"))
+        self._button(box, "Reload Jellyfin", lambda b: (self.hide(), self.k.web.reload()))
+        row3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+        self.restart_btn = self._button(row3, "Restart", lambda b: self.confirm(b, "restart", "reboot"), danger=True)
+        self.power_btn = self._button(row3, "Shut down", lambda b: self.confirm(b, "shut down", "poweroff"), danger=True)
+        box.pack_start(row3, False, False, 0)
+
+        spacer = Gtk.Box()
+        box.pack_start(spacer, True, True, 0)
+        self._label(box, "F12 or right edge: open  \u00b7  Esc: close", "dim")
+        box.show_all()
+        overlay.add_overlay(self.panel)
+
+        # Small "Volume 45%" bubble for the keyboard / remote volume keys
+        self.osd = Gtk.Label()
+        self.osd.set_name("jfos-osd")
+        self.osd.set_halign(Gtk.Align.END)
+        self.osd.set_valign(Gtk.Align.START)
+        self.osd.set_margin_top(30)
+        self.osd.set_margin_end(30)
+        self.osd.set_no_show_all(True)
+        overlay.add_overlay(self.osd)
+
+    # -- building blocks
+    def _label(self, box, text, cls=None, top=0):
+        lb = Gtk.Label(label=text)
+        lb.set_xalign(0)
+        lb.set_line_wrap(True)
+        if cls:
+            lb.get_style_context().add_class(cls)
+        if top:
+            lb.set_margin_top(top)
+        box.pack_start(lb, False, False, 0)
+        return lb
+
+    def _button(self, box, text, cb, expand=True, danger=False):
+        b = Gtk.Button(label=text)
+        if expand:
+            b.get_child().set_xalign(0)
+        if danger:
+            b.get_style_context().add_class("danger")
+        b.connect("clicked", cb)
+        # in a row, buttons share the width; in the column they keep their height
+        grow = expand and box.get_orientation() == Gtk.Orientation.HORIZONTAL
+        box.pack_start(b, grow, grow, 0)
+        b._label = text
+        return b
+
+    # -- show / hide
+    def toggle(self):
+        self.hide() if self.visible else self.show(focus=True)
+
+    def show(self, focus=False):
+        if self.visible:
+            return
+        self.visible = True
+        self.panel.show()
+        self.refresh()
+        self.timer = GLib.timeout_add_seconds(3, self._tick)
+        if focus:
+            self.first.grab_focus()
+
+    def hide(self):
+        if not self.visible:
+            return
+        self.visible = False
+        self.panel.hide()
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = None
+        for b in (self.restart_btn, self.power_btn):
+            b._armed = False
+            b.set_label(b._label)
+        self.k.web.grab_focus()
+
+    def on_leave(self, w, ev):
+        if ev.detail != Gdk.NotifyType.INFERIOR:          # really left the panel
+            self._leave_id = GLib.timeout_add(700, self._leave_timeout)
+
+    def on_enter(self, w, ev):
+        if getattr(self, "_leave_id", None):
+            GLib.source_remove(self._leave_id)
+            self._leave_id = None
+
+    def _leave_timeout(self):
+        self._leave_id = None
+        self.hide()
+        return False
+
+    def confirm(self, btn, text, action):
+        if getattr(btn, "_armed", False):
+            leave(action)
+            return
+        btn._armed = True
+        btn.set_label("Press again")
+
+        def disarm():
+            btn._armed = False
+            btn.set_label(btn._label)
+            return False
+        GLib.timeout_add(4000, disarm)
+
+    # -- status
+    def _tick(self):
+        self.refresh()
+        return True
+
+    def refresh(self):
+        self.time.set_text(time.strftime("%I:%M %p").lstrip("0"))
+        self.date.set_text(time.strftime("%A, %d %B"))
+
+        def work():
+            data = {"net": network_text(), "ts": tailscale_text(),
+                    "vol": get_volume(), "out": output_name()}
+            GLib.idle_add(self._apply, data)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _apply(self, d):
+        self.net.set_text(d["net"])
+        self.ts.set_text(d["ts"])
+        vol, muted = d["vol"]
+        self.out.set_text(d["out"] or "")
+        self.updating = True
+        if vol is None:
+            self.vol.set_text("Volume control isn't available")
+            self.scale.set_sensitive(False)
+        else:
+            self.scale.set_sensitive(True)
+            self.scale.set_value(vol)
+            self.vol.set_text(f"{vol}%" + ("  \u00b7  muted" if muted else ""))
+        self.mute_btn.set_label("Unmute" if muted else "Mute")
+        self.updating = False
+        return False
+
+    # -- volume
+    def on_scale(self, scale):
+        if self.updating:
+            return
+        v = int(scale.get_value())
+        set_volume(v)
+        self.vol.set_text(f"{v}%")
+
+    def volume_step(self, delta):
+        vol, muted = get_volume()
+        if vol is None:
+            self.osd_show("Volume control isn't available")
+            return
+        new = max(0, min(100, vol + delta))
+        set_volume(new)
+        if muted and delta > 0:
+            set_mute(False)
+        self.osd_show(f"Volume {new}%")
+        if self.visible:
+            GLib.timeout_add(300, lambda: (self.refresh(), False)[1])
+
+    def toggle_mute(self):
+        vol, muted = get_volume()
+        set_mute("toggle")
+        self.osd_show("Sound on" if muted else "Muted")
+        if self.visible:
+            GLib.timeout_add(300, lambda: (self.refresh(), False)[1])
+
+    def osd_show(self, text):
+        self.osd.set_text(text)
+        self.osd.show()
+        if self.osd_timer:
+            GLib.source_remove(self.osd_timer)
+        self.osd_timer = GLib.timeout_add(1500, self._osd_hide)
+
+    def _osd_hide(self):
+        self.osd.hide()
+        self.osd_timer = None
+        return False
+
+
 class Kiosk:
     def __init__(self):
         data = os.path.expanduser("~/.local/share/jellyfin-os/web")
@@ -188,6 +711,13 @@ class Kiosk:
             js, WebKit.UserContentInjectedFrames.ALL_FRAMES,
             WebKit.UserScriptInjectionTime.START, None, None))
 
+        u = urllib.parse.urlparse(URL)
+        saver = (SCREENSAVER_JS.replace("__MINUTES__", json.dumps(screensaver_minutes()))
+                               .replace("__VERSION__", APP_VERSION))
+        content.add_script(WebKit.UserScript.new(
+            saver, WebKit.UserContentInjectedFrames.TOP_FRAME,
+            WebKit.UserScriptInjectionTime.END, [f"{u.scheme}://{u.hostname}/*"], None))
+
         self.web = WebKit.WebView(web_context=context, user_content_manager=content)
         s = self.web.get_settings()
         s.set_enable_media(True)
@@ -204,7 +734,13 @@ class Kiosk:
 
         win = Gtk.Window(title="Jellyfin")
         win.set_decorated(False)
-        win.add(self.web)
+        overlay = Gtk.Overlay()
+        overlay.add(self.web)
+        win.add(overlay)
+        self.panel = QuickPanel(self, overlay)
+        # clicking into Jellyfin closes the panel
+        self.web.connect("button-press-event",
+                         lambda *a: (self.panel.hide() if self.panel.visible else None) and False)
         win.connect("key-press-event", self.on_key)   # runs before the page sees the key
         win.connect("destroy", lambda *a: Gtk.main_quit())
         # cage already gives the window the whole screen; asking for
@@ -212,6 +748,8 @@ class Kiosk:
         win.show_all()
         self.waiting = False
         self.wait_for_server()
+        if os.environ.get("JELLYFIN_OS_SHOW_PANEL"):      # for testing and screenshots
+            GLib.timeout_add(1500, lambda: (self.panel.show(), False)[1])
 
     # --- loading screen: wait for network, Tailscale and the server ---------
     def wait_for_server(self):
@@ -267,7 +805,17 @@ class Kiosk:
         ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(state & Gdk.ModifierType.MOD1_MASK)
         name = (Gdk.keyval_name(event.keyval) or "").lower()
-        if ctrl and alt and name == "s":
+        if name == "f12":
+            self.panel.toggle()
+        elif name == "escape" and self.panel.visible:
+            self.panel.hide()
+        elif name == "xf86audioraisevolume":
+            self.panel.volume_step(5)
+        elif name == "xf86audiolowervolume":
+            self.panel.volume_step(-5)
+        elif name == "xf86audiomute":
+            self.panel.toggle_mute()
+        elif ctrl and alt and name == "s":
             leave("setup")
         elif ctrl and alt and name == "p":
             leave("poweroff")
