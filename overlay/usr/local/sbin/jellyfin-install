@@ -1,0 +1,103 @@
+#!/bin/bash
+# Installs Jellyfin OS from the USB stick onto an internal disk.
+# ERASES the chosen disk. Asks twice before doing anything.
+export NEWT_COLORS='root=,black window=,black border=magenta,black title=brightmagenta,black
+textbox=white,black button=black,magenta actbutton=white,magenta
+listbox=white,black actlistbox=black,cyan actsellistbox=black,cyan'
+T="Install Jellyfin OS"
+SQ=/cdrom/casper/filesystem.squashfs
+TGT=/mnt/jellyfin-target
+LOG=/tmp/jellyfin-install.log
+
+fail() { umount -R "$TGT" 2>/dev/null; whiptail --title "$T" --msgbox "Installation failed:\n\n$1\n\nDetails are in $LOG" 14 70; exit 1; }
+
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+[ -f "$SQ" ] || { whiptail --title "$T" --msgbox "Start the computer from the Jellyfin OS USB stick to install." 8 70; exit 1; }
+
+# The USB stick we booted from must never be offered.
+live_src=$(findmnt -no SOURCE /cdrom 2>/dev/null)
+live_disk=$(lsblk -no PKNAME "$live_src" 2>/dev/null | head -1)
+[ -z "$live_disk" ] && live_disk=$(basename "$live_src")
+
+items=()
+while read -r name size type; do
+    [ "$type" = disk ] || continue
+    [ "$name" = "$live_disk" ] && continue
+    model=$(lsblk -dno MODEL "/dev/$name" 2>/dev/null | sed 's/ *$//')
+    items+=("$name" "$size  ${model:-disk}")
+done < <(lsblk -dn -e 7,11 -o NAME,SIZE,TYPE)
+
+[ ${#items[@]} -gt 0 ] || { whiptail --title "$T" --msgbox "No internal disk found." 8 50; exit 1; }
+
+disk=$(whiptail --title "$T" --menu "Which disk should Jellyfin OS be installed on?\n\nEVERYTHING on that disk will be erased." \
+    18 70 6 "${items[@]}" 3>&1 1>&2 2>&3) || exit 0
+DEV=/dev/$disk
+desc=$(lsblk -dno SIZE,MODEL "$DEV" | sed 's/  */ /g')
+
+whiptail --title "$T" --defaultno --yesno \
+  "Erase $DEV ($desc) and install Jellyfin OS?\n\nAll files, Windows and other systems on this disk will be deleted permanently." \
+  12 70 || exit 0
+whiptail --title "$T" --defaultno --yes-button "Erase and install" --no-button "Cancel" --yesno \
+  "Last check: this cannot be undone.\n\nErase $DEV now?" 10 60 || exit 0
+
+case "$disk" in nvme*|mmcblk*) P="${DEV}p" ;; *) P="$DEV" ;; esac
+
+(
+set -x
+umount -R "$TGT" 2>/dev/null
+for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do umount "$p" 2>/dev/null; swapoff "$p" 2>/dev/null; done
+wipefs -af "$DEV" && sgdisk --zap-all "$DEV" &&
+sgdisk -n1:0:+1M -t1:ef02 -c1:biosboot \
+       -n2:0:+512M -t2:ef00 -c2:EFI \
+       -n3:0:0 -t3:8300 -c3:jellyfin-os "$DEV" &&
+partprobe "$DEV"; udevadm settle; sleep 2
+mkfs.fat -F32 -n EFI "${P}2" && mkfs.ext4 -F -q -L jellyfin-os "${P}3"
+) >"$LOG" 2>&1 || fail "Could not partition $DEV."
+
+mkdir -p "$TGT"
+mount "${P}3" "$TGT" >>"$LOG" 2>&1 || fail "Could not mount the new partition."
+
+unsquashfs -f -percentage -d "$TGT" "$SQ" 2>>"$LOG" |
+    whiptail --title "$T" --gauge "Copying Jellyfin OS to $DEV..." 8 70 0
+[ -x "$TGT/usr/local/bin/jellyfin-session" ] || fail "Copying files failed."
+
+(
+set -x
+mkdir -p "$TGT/boot/efi" && mount "${P}2" "$TGT/boot/efi" || exit 1
+cat > "$TGT/etc/fstab" <<EOF
+UUID=$(blkid -s UUID -o value "${P}3")  /          ext4  errors=remount-ro  0 1
+UUID=$(blkid -s UUID -o value "${P}2")  /boot/efi  vfat  umask=0077         0 1
+EOF
+: > "$TGT/etc/machine-id"
+for m in dev dev/pts proc sys run; do mount --bind /$m "$TGT/$m"; done
+[ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$TGT/sys/firmware/efi/efivars"
+# Keep the server the user already picked
+if [ -s /home/jellyfin/.config/jellyfin-os/server ]; then
+    mkdir -p "$TGT/home/jellyfin/.config/jellyfin-os"
+    cp /home/jellyfin/.config/jellyfin-os/server "$TGT/home/jellyfin/.config/jellyfin-os/"
+fi
+# Keep Tailscale (app + login) if it was set up from the USB stick
+if [ -x /usr/local/bin/tailscaled ]; then
+    cp -a /usr/local/bin/tailscale /usr/local/bin/tailscaled "$TGT/usr/local/bin/"
+    [ -d /var/lib/tailscale ] && mkdir -p "$TGT/var/lib" && cp -a /var/lib/tailscale "$TGT/var/lib/"
+fi
+# Keep paired Bluetooth speakers
+[ -d /var/lib/bluetooth ] && cp -a /var/lib/bluetooth "$TGT/var/lib/"
+chroot "$TGT" /bin/bash -ex <<'EOF'
+chown -R jellyfin:jellyfin /home/jellyfin
+DEBIAN_FRONTEND=noninteractive dpkg --purge casper || true
+rm -f /etc/systemd/system/getty@tty1.service.d/live.conf
+rm -f /boot/initrd.img-*
+update-initramfs -c -k all
+EOF
+chroot "$TGT" grub-install --target=i386-pc "$DEV" || exit 1
+chroot "$TGT" grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram || exit 1
+chroot "$TGT" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=JellyfinOS || true
+chroot "$TGT" update-grub || exit 1
+sync
+) >>"$LOG" 2>&1 || fail "Could not install the boot loader."
+
+cp "$LOG" "$TGT/var/log/" 2>/dev/null
+umount -R "$TGT" 2>/dev/null
+whiptail --title "$T" --msgbox "Jellyfin OS is installed on $DEV.\n\nPress Enter to restart.\nWhen the screen goes black, remove the USB stick." 11 60
+systemctl reboot
