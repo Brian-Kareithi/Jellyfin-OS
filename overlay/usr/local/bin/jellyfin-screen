@@ -1,0 +1,47 @@
+#!/bin/bash
+# Sets the screen resolution for the Jellyfin session. Runs inside cage,
+# just before the Jellyfin window opens.
+#
+# Without a GPU the processor draws every pixel, and 720p is less than half
+# the pixels of 1080p (measured: about 50% less CPU work while scrolling).
+# The TV or monitor scales the picture up to fill the screen.
+#
+# Setting: ~/.config/jellyfin-os/resolution = 720p | 900p | 1080p | native
+# Default: 720p without a GPU, native (the screen's own) with one.
+
+CONF="$HOME/.config/jellyfin-os"
+pref=$(cat "$CONF/resolution" 2>/dev/null)
+if [ -z "$pref" ]; then
+    if [ "$JELLYFIN_OS_SOFTWARE" = 1 ]; then pref=720p; else pref=native; fi
+fi
+case "$pref" in
+    720p)  want=1280x720 ;;
+    900p)  want=1600x900 ;;
+    1080p) want=1920x1080 ;;
+    *)     exit 0 ;;
+esac
+
+python3 - "$want" <<'EOF'
+import json, subprocess, sys
+want = sys.argv[1]
+try:
+    out = subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=5).stdout
+    outputs = json.loads(out)
+except Exception:
+    sys.exit(0)
+for o in outputs:
+    if not o.get("enabled", True):
+        continue
+    modes = o.get("modes", [])
+    cur = next((m for m in modes if m.get("current")), None)
+    if cur and f'{cur["width"]}x{cur["height"]}' == want:
+        continue
+    cands = [m for m in modes if f'{m["width"]}x{m["height"]}' == want]
+    if not cands:
+        continue        # the screen doesn't offer this size: leave it alone
+    rate = cur["refresh"] if cur else 60.0
+    best = min(cands, key=lambda m: abs(m["refresh"] - rate))
+    subprocess.run(["wlr-randr", "--output", o["name"],
+                    "--mode", f'{want}@{best["refresh"]:.6f}Hz'], timeout=10)
+EOF
+exit 0
