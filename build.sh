@@ -122,7 +122,7 @@ cp "$C/boot/vmlinuz-$KVER" "$ISO/casper/vmlinuz"
 cp "$C/boot/initrd.img-$KVER" "$ISO/casper/initrd"
 chmod 644 "$ISO/casper/vmlinuz"
 cp "$HERE/iso/boot/grub/grub.cfg" "$ISO/boot/grub/"
-echo "Jellyfin OS 1.1 (Ubuntu 26.04 base) amd64" > "$ISO/.disk/info"
+echo "Jellyfin OS 1.2 (Ubuntu 26.04 base) amd64" > "$ISO/.disk/info"
 du -sb "$C" | cut -f1 > "$ISO/casper/filesystem.size"
 # The installed system makes its own initrd, so leave the live one out
 mksquashfs "$C" "$ISO/casper/filesystem.squashfs" -noappend -comp xz -Xbcj x86 -b 1M \
