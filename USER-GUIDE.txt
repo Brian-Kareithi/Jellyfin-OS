@@ -47,16 +47,20 @@ EVERY START
 
 
 QUICK PANEL  (press F12, or move the mouse to the right edge of the screen)
-   Slides in on the right, over Jellyfin:
+   A floating panel with rounded corners appears on the right, over Jellyfin:
      - clock and date
-     - network: wired connected + this box's address, and Tailscale status
+     - network: wired or Wi-Fi + this box's address, and Tailscale status
+       (a green dot means connected)
      - volume: current output (TV/HDMI or your Bluetooth speaker), slider,
        - and + buttons, Mute
-     - buttons: Settings, Bluetooth speakers, Reload Jellyfin,
-       Restart and Shut down (press twice, so they're hard to hit by accident)
-   It closes when you move the mouse away, press Esc or F12, or click Jellyfin.
+     - tiles: Settings, Network, Bluetooth, Reload
+     - Restart and Shut down (press twice: the button turns red and says
+       "Press again", so they're hard to hit by accident)
+   Use the arrow keys (or Tab) to move around it; Left/Right change the
+   volume when the slider is selected. It closes when you move the mouse
+   away, press Esc or F12, or click Jellyfin.
    The volume keys on a keyboard or remote work any time and show a small
-   "Volume 45%" bubble.
+   "Volume 45%" bubble at the top of the screen.
 
 SETTINGS  (press Ctrl+Alt+S at any time, or Settings in the quick panel)
    Jellyfin server       change or find your server
