@@ -18,7 +18,7 @@ Turn a PC into a TV-ready media box: no desktop, no login screen, no remote cont
 
 ## What is Jellyfin OS?
 
-Jellyfin OS is **Ubuntu 26.04 LTS with no desktop**. It logs in automatically on the first screen and runs one full-screen app — the same way SteamOS runs Steam:
+Jellyfin OS is **Ubuntu 26.04 LTS with no desktop**. It logs in automatically on the first screen and runs one full-screen app, the same way SteamOS runs Steam:
 
 ```text
 power on → GRUB → Linux → auto-login (user "jellyfin", tty1)
@@ -31,42 +31,42 @@ If the computer has no working GPU driver (like the HP 268 Pro's Zhaoxin C-960 g
 
 ## What's new in 1.3
 
-- **Update without reinstalling** — the USB boot menu has a new entry, *Update Jellyfin OS on this computer (keeps your settings)*. `jellyfin-install --update` finds the installed system (partition label `jellyfin-os`), shows the old and new version, and `rsync`s the new system over it while keeping `/home` (server, Jellyfin login, TV name, display settings), Tailscale, paired Bluetooth speakers, saved networks, SSH host keys, the admin password and remote-access state. It then rebuilds the initramfs and GRUB menu. The installer also warns if you pick *Install* on a machine that already has Jellyfin OS.
-- **Ubuntu package updates** — *Settings → Updates → Update Ubuntu packages now* runs `apt update` + `full-upgrade` with progress on screen, and offers a restart when a new kernel needs one. Kernel updates refresh the GRUB menu automatically.
-- **Screensaver** — after 2/5/10/15/30 minutes idle (default 10; or off), shows full-screen backdrops from your library: **Continue Watching** first, then **Next Up**, **Recently Added** and random items, with title or logo, episode number, description and a clock. It uses the login the Jellyfin web app already has, never starts while video or music is playing, and any key wakes it (without passing that key to Jellyfin).
-- **Quick panel** — press **F12** or move the mouse to the right edge: a floating panel with rounded corners and a soft shadow appears on the right. It shows the clock and date, a status group (network type and address, Tailscale status and address, each with a colored dot), **volume** (output name, level, −/+ slider and *Mute*), four shortcut tiles (*Settings*, *Network*, *Bluetooth*, *Reload*) and *Restart* / *Shut down* (press twice; the button turns red and says *Press again*). It sizes itself to its contents (about 550 px tall), so everything fits on a 720p screen, and the remote's arrow keys move around it without falling back into the Jellyfin page. It's a native GTK overlay, so it works on every screen, including the loading screen, and it's hidden the rest of the time so it never covers Jellyfin or costs drawing work during playback. Keyboard/remote **volume keys** work any time and show a small floating volume bubble at the top of the screen. Volume is controlled through PipeWire (`wpctl`).
-- **Redesigned settings menu** — grouped into *Jellyfin server*, *Display*, *Sound*, *Network*, *Updates* and *System*. The quick panel's Network and Bluetooth buttons jump straight to those pages (`jellyfin-setup --open`). The first-start server picker also offers *Connect Tailscale first* and *Other settings* before a server is chosen.
-- **Terminal and admin password** — *System → Terminal* opens a shell. The first time, you create an admin password; then `sudo` works normally (e.g. `sudo apt update`). The settings helpers still work without the password.
-- **Remote access (SSH)** — off by default. Turn it on under *Network*; it requires the admin password, and each box generates its own host keys (none are shipped in the image).
-- **About page** — version, Ubuntu/kernel, addresses (LAN and Tailscale), CPU, memory, disk, graphics mode and resolution.
-- **Mouse pointer auto-hide** — the pointer disappears after 3 seconds without movement.
-- **Packages** — adds `openssh-server` and `rsync`; apt no longer installs "recommended" extras (`overlay/etc/apt/apt.conf.d/99-jellyfin-os`).
+- **Update without reinstalling:** the USB boot menu has a new entry, *Update Jellyfin OS on this computer (keeps your settings)*. `jellyfin-install --update` finds the installed system (partition label `jellyfin-os`), shows the old and new version, and `rsync`s the new system over it while keeping `/home` (server, Jellyfin login, TV name, display settings), Tailscale, paired Bluetooth speakers, saved networks, SSH host keys, the admin password and remote-access state. It then rebuilds the initramfs and GRUB menu. The installer also warns if you pick *Install* on a machine that already has Jellyfin OS.
+- **Ubuntu package updates:** *Settings → Updates → Update Ubuntu packages now* runs `apt update` + `full-upgrade` with progress on screen, and offers a restart when a new kernel needs one. Kernel updates refresh the GRUB menu automatically.
+- **Screensaver:** after 2/5/10/15/30 minutes idle (default 10; or off), shows full-screen backdrops from your library: **Continue Watching** first, then **Next Up**, **Recently Added** and random items, with title or logo, episode number, description and a clock. It uses the login the Jellyfin web app already has, never starts while video or music is playing, and any key wakes it (without passing that key to Jellyfin).
+- **Quick panel:** press **F12** or move the mouse to the right edge. A floating panel with rounded corners and a soft shadow appears on the right. It shows the clock and date, a status group (network type and address, Tailscale status and address, each with a colored dot), **volume** (output name, level, −/+ slider and *Mute*), four shortcut tiles (*Settings*, *Network*, *Bluetooth*, *Reload*) and *Restart* / *Shut down* (press twice; the button turns red and says *Press again*). It sizes itself to its contents (about 550 px tall), so everything fits on a 720p screen, and the remote's arrow keys move around it without falling back into the Jellyfin page. It's a native GTK overlay, so it works on every screen, including the loading screen, and it's hidden the rest of the time so it never covers Jellyfin or costs drawing work during playback. Keyboard/remote **volume keys** work any time and show a small floating volume bubble at the top of the screen. Volume is controlled through PipeWire (`wpctl`).
+- **Redesigned settings menu:** grouped into *Jellyfin server*, *Display*, *Sound*, *Network*, *Updates* and *System*. The quick panel's Network and Bluetooth buttons jump straight to those pages (`jellyfin-setup --open`). The first-start server picker also offers *Connect Tailscale first* and *Other settings* before a server is chosen.
+- **Terminal and admin password:** *System → Terminal* opens a shell. The first time, you create an admin password; then `sudo` works normally (e.g. `sudo apt update`). The settings helpers still work without the password.
+- **Remote access (SSH):** off by default. Turn it on under *Network*; it requires the admin password, and each box generates its own host keys (none are shipped in the image).
+- **About page:** version, Ubuntu/kernel, addresses (LAN and Tailscale), CPU, memory, disk, graphics mode and resolution.
+- **Mouse pointer auto-hide:** the pointer disappears after 3 seconds without movement.
+- **Packages:** adds `openssh-server` and `rsync`; apt no longer installs "recommended" extras (`overlay/etc/apt/apt.conf.d/99-jellyfin-os`).
 
 ## What's new in 1.2
 
-- **GTK 3 window** — `jellyfin-kiosk` moved from GTK 4 / WebKitGTK 6.0 to GTK 3 / WebKit2GTK 4.1. Without a GPU, GTK 4 spent more CPU time copying each finished frame to the screen than WebKit spent drawing it; GTK 3 does that copy much more cheaply (about 40% less CPU for this window in measurements). Nothing visible changed: saving your login, keyboard shortcuts (still caught before the Jellyfin page sees them), startup/shutdown, the loading screen, "Jellyfin OS" / TV name reporting, the `en-US` language fix and the blur/animation removal all work as before.
-- **New `jellyfin-screen`** — sets the display resolution before Jellyfin opens. It reads your setting (`720p`, `900p`, `1080p` or `native`), asks the screen which modes it supports, and switches while keeping the current refresh rate (usually 60 Hz). If the screen doesn't offer that mode, it leaves the display alone instead of risking a black screen. With no setting, it picks 720p without a GPU and the screen's own resolution with one.
-- **New Screen resolution menu item** — `Ctrl+Alt+S` → *Screen resolution* lists the four options with a short explanation of the trade-off. The choice is saved and applies the next time the Jellyfin screen opens — for example when you choose *Back to Jellyfin*.
-- **Package changes** — `build.sh` drops `gir1.2-gtk-4.0` and `gir1.2-webkit-6.0`, and adds `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1` and `wlr-randr` (the tool `jellyfin-screen` uses to change the resolution).
-- **Docs** — the README and user guide are updated for 1.2, including the measurements above.
+- **GTK 3 window:** `jellyfin-kiosk` moved from GTK 4 / WebKitGTK 6.0 to GTK 3 / WebKit2GTK 4.1. Without a GPU, GTK 4 spent more CPU time copying each finished frame to the screen than WebKit spent drawing it; GTK 3 does that copy much more cheaply (about 40% less CPU for this window in measurements). Nothing visible changed: saving your login, keyboard shortcuts (still caught before the Jellyfin page sees them), startup/shutdown, the loading screen, "Jellyfin OS" / TV name reporting, the `en-US` language fix and the blur/animation removal all work as before.
+- **New `jellyfin-screen`:** sets the display resolution before Jellyfin opens. It reads your setting (`720p`, `900p`, `1080p` or `native`), asks the screen which modes it supports, and switches while keeping the current refresh rate (usually 60 Hz). If the screen doesn't offer that mode, it leaves the display alone instead of risking a black screen. With no setting, it picks 720p without a GPU and the screen's own resolution with one.
+- **New Screen resolution menu item:** `Ctrl+Alt+S` → *Screen resolution* lists the four options with a short explanation of the trade-off. The choice is saved and applies the next time the Jellyfin screen opens (for example when you choose *Back to Jellyfin*).
+- **Package changes:** `build.sh` drops `gir1.2-gtk-4.0` and `gir1.2-webkit-6.0`, and adds `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1` and `wlr-randr` (the tool `jellyfin-screen` uses to change the resolution).
+- **Docs:** the README and user guide are updated for 1.2, including the measurements above.
 
 ## Features
 
-- **Appliance-style boot** — power on and Jellyfin opens; no desktop, no login prompt, no pop-ups.
-- **Smart loading screen** — waits for network → Tailscale → your Jellyfin server, then opens the app the moment the server answers. If the server goes away, it goes back to waiting.
-- **Native client identity** — reports itself to Jellyfin as **Jellyfin OS** with your own TV name (e.g. "Living Room TV") instead of "Safari", and forces the `en-US` locale so the web app behaves.
-- **Server auto-discovery** — finds Jellyfin servers on your LAN using Jellyfin's UDP discovery protocol (port 7359); or type an address by hand.
-- **Screen resolution control** — defaults to 720p on machines without a GPU (less than half the pixels of 1080p, smoother scrolling), native on machines with one. Pick 720p, 900p, 1080p or native in the settings menu; if the screen doesn't support a mode, it is left untouched.
-- **Quick panel** (`F12` or the right screen edge) — clock, network and Tailscale status, volume slider and mute, and shortcuts to settings, Bluetooth, reload, restart and shut down. Volume keys work too.
-- **Settings menu** (`Ctrl+Alt+S`) — server, display (resolution, screensaver, TV name), sound and Bluetooth, network (Tailscale, remote access), updates, and system (terminal, admin password, about, error log, restart, shut down).
-- **Screensaver** — your Continue Watching and Next Up shows, then recently added and the rest of the library, with a clock; never interrupts playback.
-- **Updates without reinstalling** — update from a new ISO while keeping all settings, and update Ubuntu packages from the settings menu.
-- **Terminal, admin password and optional SSH** — full `sudo` once you set a password; remote access off by default.
-- **Bluetooth speakers** — pair, connect, forget, and switch output back to HDMI. Paired speakers reconnect automatically on every boot.
-- **Tailscale VPN** — downloaded on first use, logs in with a QR code, then connects by itself on every start.
-- **Internal-disk installer** — copies the live system to the SSD with a GPT layout that boots on both **BIOS and UEFI** machines, and keeps the server, Bluetooth and Tailscale setup you made from the USB stick.
-- **Software-rendering fallback** — lightweight GTK 3 window, CPU painting with multiple threads, and animations/blur disabled when there is no GPU driver, so even uncertified hardware stays usable.
-- **Keyboard-first controls** — `F12` quick panel, `Ctrl+Alt+S` settings, `F5` reload, `Alt+←` back, `Ctrl+Alt+P` power off, `Ctrl+Alt+R` restart, volume keys. The mouse pointer hides itself when not in use.
+- **Appliance-style boot:** power on and Jellyfin opens; no desktop, no login prompt, no pop-ups.
+- **Smart loading screen:** waits for network → Tailscale → your Jellyfin server, then opens the app the moment the server answers. If the server goes away, it goes back to waiting.
+- **Native client identity:** reports itself to Jellyfin as **Jellyfin OS** with your own TV name (e.g. "Living Room TV") instead of "Safari", and forces the `en-US` locale so the web app behaves.
+- **Server auto-discovery:** finds Jellyfin servers on your LAN using Jellyfin's UDP discovery protocol (port 7359); or type an address by hand.
+- **Screen resolution control:** defaults to 720p on machines without a GPU (less than half the pixels of 1080p, smoother scrolling), native on machines with one. Pick 720p, 900p, 1080p or native in the settings menu; if the screen doesn't support a mode, it is left untouched.
+- **Quick panel** (`F12` or the right screen edge): clock, network and Tailscale status, volume slider and mute, and shortcuts to settings, Bluetooth, reload, restart and shut down. Volume keys work too.
+- **Settings menu** (`Ctrl+Alt+S`): server, display (resolution, screensaver, TV name), sound and Bluetooth, network (Tailscale, remote access), updates, and system (terminal, admin password, about, error log, restart, shut down).
+- **Screensaver:** your Continue Watching and Next Up shows, then recently added and the rest of the library, with a clock; never interrupts playback.
+- **Updates without reinstalling:** update from a new ISO while keeping all settings, and update Ubuntu packages from the settings menu.
+- **Terminal, admin password and optional SSH:** full `sudo` once you set a password; remote access off by default.
+- **Bluetooth speakers:** pair, connect, forget, and switch output back to HDMI. Paired speakers reconnect automatically on every boot.
+- **Tailscale VPN:** downloaded on first use, logs in with a QR code, then connects by itself on every start.
+- **Internal-disk installer:** copies the live system to the SSD with a GPT layout that boots on both **BIOS and UEFI** machines, and keeps the server, Bluetooth and Tailscale setup you made from the USB stick.
+- **Software-rendering fallback:** lightweight GTK 3 window, CPU painting with multiple threads, and animations/blur disabled when there is no GPU driver, so even uncertified hardware stays usable.
+- **Keyboard-first controls:** `F12` quick panel, `Ctrl+Alt+S` settings, `F5` reload, `Alt+←` back, `Ctrl+Alt+P` power off, `Ctrl+Alt+R` restart, volume keys. The mouse pointer hides itself when not in use.
 
 ## Download & install
 
@@ -77,7 +77,7 @@ Grab the ready-made image from the [**latest release**](https://github.com/Brian
 | `JellyfinOS.iso` | Bootable hybrid ISO (BIOS + UEFI) for Jellyfin OS 1.3, about 680 MB |
 | `JellyfinOS.iso.sha256` | SHA-256 checksum for verifying the download |
 
-### 1. Flash a USB stick (4 GB or more — it will be erased)
+### 1. Flash a USB stick (4 GB or more; it will be erased)
 
 Use [balenaEtcher](https://etcher.balena.io) or [Rufus](https://rufus.ie):
 
@@ -105,12 +105,12 @@ A GRUB menu appears for 5 seconds:
 
 | Menu entry | What it does |
 |---|---|
-| **Jellyfin OS** | Runs live from the USB stick — try it out; nothing is saved when you power off |
-| **Update Jellyfin OS on this computer (keeps your settings)** | For a new version when Jellyfin OS is already installed — replaces the system, keeps server, login, TV name, display settings, Tailscale, Bluetooth, admin password and remote access |
-| **Install Jellyfin OS to this computer's disk (erases it)** | First-time install onto the internal disk — **erases the entire disk** (Windows and files); asks twice before doing anything |
-| **Jellyfin OS (safe graphics)** | Forces software rendering — use this if the screen stays black |
+| **Jellyfin OS** | Runs live from the USB stick (try it out; nothing is saved when you power off) |
+| **Update Jellyfin OS on this computer (keeps your settings)** | For a new version when Jellyfin OS is already installed: replaces the system, keeps server, login, TV name, display settings, Tailscale, Bluetooth, admin password and remote access |
+| **Install Jellyfin OS to this computer's disk (erases it)** | First-time install onto the internal disk: **erases the entire disk** (Windows and files); asks twice before doing anything |
+| **Jellyfin OS (safe graphics)** | Forces software rendering: use this if the screen stays black |
 
-When the installer finishes, press Enter. When the screen goes black, remove the USB stick — the PC now boots straight into Jellyfin.
+When the installer finishes, press Enter. When the screen goes black, remove the USB stick. The PC now boots straight into Jellyfin.
 
 > For the full walkthrough (including first-time server setup and Bluetooth pairing) see [`USER-GUIDE.txt`](USER-GUIDE.txt).
 
@@ -118,7 +118,7 @@ When the installer finishes, press Enter. When the screen goes black, remove the
 
 ### First start
 
-1. The setup screen searches your network for Jellyfin servers. Pick yours, or choose **Type a server address** (e.g. `192.168.1.20:8096`, or your server's Tailscale name / `100.x` address). Only a hostname or IP is needed — port `8096` is added automatically. If your server is only reachable over Tailscale, choose **Connect Tailscale first**; **Other settings** opens the menu before a server is chosen.
+1. The setup screen searches your network for Jellyfin servers. Pick yours, or choose **Type a server address** (e.g. `192.168.1.20:8096`, or your server's Tailscale name / `100.x` address). Only a hostname or IP is needed; port `8096` is added automatically. If your server is only reachable over Tailscale, choose **Connect Tailscale first**; **Other settings** opens the menu before a server is chosen.
 2. Log in to Jellyfin as usual. The session is remembered in a persistent cookie store.
 3. From then on, every boot shows the loading screen (`network → Tailscale → Jellyfin server`) and opens Jellyfin by itself.
 
@@ -165,7 +165,7 @@ When running from the USB stick, the menu also offers *Install* and *Update the 
 
 The HP 268 Pro's built-in Zhaoxin graphics have no Linux driver, so the processor draws the whole screen and decodes all video. Jellyfin OS already:
 
-- **runs the screen at 720p by default** (less than half the pixels of 1080p; your TV scales it up) — change it in `Ctrl+Alt+S` → *Screen resolution*,
+- **runs the screen at 720p by default** (less than half the pixels of 1080p; your TV scales it up), change it in `Ctrl+Alt+S` → *Screen resolution*,
 - **uses GTK 3**, which copies finished frames to the screen much more cheaply than GTK 4,
 - **turns off blur effects and animations** (`FAST_CSS`) and draws web pages with up to 4 CPU cores.
 
@@ -182,7 +182,7 @@ You can help further **from Jellyfin's own settings on the TV**:
 - *Profile picture → Settings → Display*: turn **off** *Backdrops*, *Theme songs* and *Theme videos*.
 - *Settings → Playback*: set *Maximum allowed streaming quality* to 1080p (or 720p) so your server converts 4K/HEVC files first.
 
-The real fix is a cheap GPU (AMD RX 550/560 or Intel Arc A310). Jellyfin OS picks it up automatically — nothing to configure.
+The real fix is a cheap GPU (AMD RX 550/560 or Intel Arc A310). Jellyfin OS picks it up automatically; nothing to configure.
 
 ## Building from source
 
@@ -270,10 +270,10 @@ Edit the files in `overlay/` (or the variables at the top of `build.sh`), then r
 
 ## Good to know
 
-- **Updating to a new version:** flash the new ISO and choose **Update Jellyfin OS on this computer** — your settings are kept (see [Updating](#updating)). While running live from the USB stick nothing is kept after power-off; set up Tailscale and Bluetooth **after** installing to the SSD.
+- **Updating to a new version:** flash the new ISO and choose **Update Jellyfin OS on this computer**; your settings are kept (see [Updating](#updating)). While running live from the USB stick nothing is kept after power-off; set up Tailscale and Bluetooth **after** installing to the SSD.
 - **Wi-Fi is left out on purpose** (wired only). To add it back, keep `iwlwifi-*`, `rtw88`, `rtw89` and `rtlwifi` in the firmware step of `build.sh` and add a Wi-Fi item (`nmtui-connect`) to `jellyfin-setup`.
 - **Tailscale isn't in Ubuntu's archive**, so it isn't built into the image. It downloads from `pkgs.tailscale.com` the first time you open *Tailscale VPN*.
-- **Secure Boot:** the ISO's boot loader isn't signed — turn Secure Boot off in the BIOS.
+- **Secure Boot:** the ISO's boot loader isn't signed; turn Secure Boot off in the BIOS.
 - **Remote access:** SSH is off by default. Turn it on in *Network → Remote access* after setting an admin password; the image ships no SSH host keys, so each box makes its own.
 - **Single user:** the only account is `jellyfin`. It has no password until you create the admin password in *System*; until then `sudo` is limited to the settings menu's helpers.
 - **Architecture:** `amd64` (x86-64) only.
