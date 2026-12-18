@@ -354,120 +354,129 @@ def leave(action):
 
 
 # ---------------------------------------------------------------- quick panel
-# Slides in from the right edge (move the mouse there, or press F12): clock,
-# network status, volume, and shortcuts to the settings. Hidden the rest of the
-# time, so it never covers Jellyfin or costs drawing work while you watch.
+# A floating rounded sheet on the right (move the mouse to the right edge, or
+# press F12): clock, network status, volume, and shortcuts to the settings.
+# Hidden the rest of the time, so it never covers Jellyfin or costs drawing
+# work while you watch.
 PANEL_CSS = b"""
-@define-color jfos_bg #0f1016;
-@define-color jfos_surface #171923;
-@define-color jfos_surface_hi #1e2131;
-@define-color jfos_line #262a3b;
+@define-color jfos_sheet #13141b;
+@define-color jfos_tile #1b1d27;
+@define-color jfos_tile_hi #242734;
+@define-color jfos_line rgba(255, 255, 255, 0.07);
 @define-color jfos_blue #00a4dc;
-@define-color jfos_blue_soft #7fd4f5;
+@define-color jfos_blue_soft #8ad8f5;
 @define-color jfos_violet #aa5cc3;
-@define-color jfos_text #f3f4f8;
-@define-color jfos_dim #9aa1b8;
-@define-color jfos_faint #666d84;
+@define-color jfos_text #f2f3f7;
+@define-color jfos_dim #959bb0;
+@define-color jfos_faint #5d6276;
+@define-color jfos_good #3ccf91;
 @define-color jfos_danger #e5484d;
-@define-color jfos_danger_soft #ff9a9d;
+@define-color jfos_danger_soft #ff9ea1;
 
-#jfos-panel { background-color: @jfos_bg; }
-#jfos-panel box.stripe {
-    background-image: linear-gradient(to bottom, @jfos_violet 0%, @jfos_blue 100%);
+/* The floating sheet: rounded, with a soft shadow so it lifts off the page */
+#jfos-panel box.sheet {
+    background-color: @jfos_sheet;
+    border: 1px solid @jfos_line;
+    border-radius: 22px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    padding: 22px 20px 16px 20px;
 }
 
 #jfos-panel label { color: @jfos_text; font-family: "Noto Sans", sans-serif; font-size: 14px; }
-#jfos-panel label.time { font-size: 38px; font-weight: 300; color: #ffffff; }
+#jfos-panel label.time { font-size: 36px; font-weight: 300; color: #ffffff; }
 #jfos-panel label.date { font-size: 13px; color: @jfos_dim; }
-#jfos-panel label.head { font-size: 12px; font-weight: 600; letter-spacing: 0.5px; color: @jfos_dim; }
-#jfos-panel label.dim { font-size: 13px; color: @jfos_dim; }
-#jfos-panel label.faint { font-size: 11px; color: @jfos_faint; }
-
-#jfos-panel box.card {
-    background-color: @jfos_surface;
-    border: 1px solid @jfos_line;
-    border-radius: 12px;
-    padding: 14px;
+#jfos-panel label.brand { font-size: 10px; font-weight: 700; letter-spacing: 2px; color: @jfos_dim; }
+#jfos-panel box.accent {
+    background-image: linear-gradient(to right, @jfos_violet, @jfos_blue);
+    border-radius: 2px;
+    min-height: 3px;
+    min-width: 28px;
 }
+#jfos-panel label.section { font-size: 11px; font-weight: 700; letter-spacing: 1px; color: @jfos_faint; }
+#jfos-panel label.name { font-size: 14px; font-weight: 500; }
+#jfos-panel label.value { font-size: 13px; color: @jfos_dim; }
+#jfos-panel label.value.good { color: @jfos_blue_soft; }
+#jfos-panel label.value.bad { color: @jfos_danger_soft; }
+#jfos-panel label.dim { font-size: 12px; color: @jfos_dim; }
+#jfos-panel label.hint { font-size: 11px; color: @jfos_faint; }
 
-#jfos-panel box.badge {
-    background-color: #1f2233;
-    border: 1px solid #2b3045;
-    border-radius: 10px;
-    padding: 2px 9px;
+/* Grouped rows sit on a slightly lighter, rounded tile */
+#jfos-panel box.group {
+    background-color: @jfos_tile;
+    border-radius: 14px;
+    padding: 12px 14px;
 }
-#jfos-panel box.badge box.dot {
-    background-color: @jfos_faint;
-    border-radius: 3px;
-    min-width: 6px;
-    min-height: 6px;
-}
-#jfos-panel box.badge label.value { font-size: 12px; font-weight: 600; color: @jfos_dim; }
-#jfos-panel box.badge.status-good box.dot { background-color: @jfos_blue; }
-#jfos-panel box.badge.status-good label.value { color: @jfos_blue_soft; }
-#jfos-panel box.badge.status-bad box.dot { background-color: @jfos_danger; }
-#jfos-panel box.badge.status-bad label.value { color: @jfos_danger_soft; }
+#jfos-panel box.dot { background-color: @jfos_faint; border-radius: 4px; min-width: 8px; min-height: 8px; }
+#jfos-panel box.dot.good { background-color: @jfos_good; }
+#jfos-panel box.dot.bad { background-color: @jfos_danger; }
+#jfos-panel separator.rule { background-color: @jfos_line; min-height: 1px; }
 
-#jfos-panel separator.divider { background-color: @jfos_line; min-height: 1px; }
-
+/* Buttons: flat tiles; a clear blue ring shows which one the remote is on */
 #jfos-panel button {
     background-image: none;
-    background-color: @jfos_surface_hi;
-    border: 1px solid @jfos_line;
+    background-color: @jfos_tile;
+    border: none;
     box-shadow: none;
     text-shadow: none;
-    padding: 9px 12px;
-    border-radius: 9px;
+    outline-width: 0;
+    border-radius: 14px;
+    padding: 10px 14px;
 }
-#jfos-panel button label { color: @jfos_text; font-size: 13px; font-weight: 500; }
-#jfos-panel button:hover, #jfos-panel button:focus {
-    background-color: @jfos_blue;
-    border-color: @jfos_blue;
-}
-#jfos-panel button:hover label, #jfos-panel button:focus label { color: #071018; }
-#jfos-panel button:active { background-color: #008bbd; border-color: #008bbd; }
+#jfos-panel button:hover { background-color: @jfos_tile_hi; }
+#jfos-panel button:focus { background-color: @jfos_tile_hi; box-shadow: inset 0 0 0 2px @jfos_blue; }
+#jfos-panel button:active { background-color: #2c3040; }
+#jfos-panel button label.title { font-size: 14px; font-weight: 600; color: @jfos_text; }
+#jfos-panel button label.sub { font-size: 11px; color: @jfos_dim; }
 
-#jfos-panel button.vol-btn { padding: 0; min-width: 30px; min-height: 30px; border-radius: 15px; }
-#jfos-panel button.vol-btn label { font-size: 18px; font-weight: 600; }
-#jfos-panel button.danger { background-color: #221a21; border-color: #3b242d; }
-#jfos-panel button.danger label { color: @jfos_danger_soft; }
-#jfos-panel button.danger:hover, #jfos-panel button.danger:focus {
-    background-color: @jfos_danger;
-    border-color: @jfos_danger;
-}
-#jfos-panel button.danger:hover label, #jfos-panel button.danger:focus label { color: #ffffff; }
+#jfos-panel box.group button { background-color: @jfos_tile_hi; }
+#jfos-panel box.group button:hover { background-color: #2c3040; }
+#jfos-panel box.group button:focus { background-color: #2c3040; box-shadow: inset 0 0 0 2px @jfos_blue; }
+#jfos-panel button.round { padding: 0; min-width: 32px; min-height: 32px; border-radius: 16px; }
+#jfos-panel button.round label { font-size: 17px; font-weight: 600; }
+#jfos-panel button.pill { padding: 5px 12px; border-radius: 16px; }
+#jfos-panel button.pill label { font-size: 12px; font-weight: 600; color: @jfos_text; }
+#jfos-panel button.pill.on { background-color: rgba(229, 72, 77, 0.18); }
+#jfos-panel button.pill.on label { color: @jfos_danger_soft; }
 
+#jfos-panel button.power { padding: 9px 12px; border-radius: 12px; background-color: transparent;
+                           box-shadow: inset 0 0 0 1px @jfos_line; }
+#jfos-panel button.power label { font-size: 13px; font-weight: 500; color: @jfos_dim; }
+#jfos-panel button.power:hover, #jfos-panel button.power:focus {
+    background-color: rgba(229, 72, 77, 0.14);
+    box-shadow: inset 0 0 0 2px @jfos_danger;
+}
+#jfos-panel button.power:hover label, #jfos-panel button.power:focus label { color: @jfos_danger_soft; }
+#jfos-panel button.power.armed { background-color: @jfos_danger; box-shadow: none; }
+#jfos-panel button.power.armed label { color: #ffffff; font-weight: 600; }
+
+#jfos-panel scale { padding: 0; }
 #jfos-panel scale trough {
-    background-image: none;
-    background-color: #262a3b;
-    min-height: 5px;
-    border-radius: 2px;
-    border: none;
+    background-image: none; background-color: #2a2d3b;
+    min-height: 4px; border-radius: 2px; border: none;
 }
 #jfos-panel scale highlight {
-    background-image: none;
-    background-color: @jfos_blue;
-    border-radius: 2px;
-    border: none;
+    background-image: linear-gradient(to right, @jfos_violet, @jfos_blue);
+    border-radius: 2px; border: none;
 }
 #jfos-panel scale slider {
-    background-image: none;
-    background-color: #ffffff;
-    min-width: 16px;
-    min-height: 16px;
-    border-radius: 8px;
-    border: none;
-    box-shadow: none;
+    background-image: none; background-color: #ffffff;
+    min-width: 16px; min-height: 16px; border-radius: 8px; border: none; box-shadow: none;
 }
+#jfos-panel scale:focus slider { box-shadow: 0 0 0 3px rgba(0, 164, 220, 0.6); }
+#jfos-panel scale:disabled highlight { background-image: none; background-color: #2a2d3b; }
+
+/* Volume-key bubble: the same floating style, smaller */
 #jfos-osd {
-    background-color: rgba(15, 16, 22, 0.94);
+    background-color: @jfos_sheet;
     color: #ffffff;
     font-family: "Noto Sans", sans-serif;
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 600;
-    padding: 12px 20px;
-    border-radius: 12px;
-    border: 1px solid @jfos_blue;
+    padding: 12px 22px;
+    border-radius: 18px;
+    border: 1px solid @jfos_line;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    margin: 20px;
 }
 """
 SINK = "@DEFAULT_AUDIO_SINK@"
@@ -537,33 +546,16 @@ def tailscale_status():
     return label, "", "neutral"
 
 
-class StatusBadge:
-    """A small rounded pill showing a live value with a colored status dot."""
-
-    def __init__(self):
-        self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.box.set_valign(Gtk.Align.CENTER)
-        ctx = self.box.get_style_context()
-        ctx.add_class("badge")
-        ctx.add_class("status-neutral")
-        self.dot = Gtk.Box()
-        self.dot.set_size_request(6, 6)
-        self.dot.set_valign(Gtk.Align.CENTER)
-        self.dot.get_style_context().add_class("dot")
-        self.box.pack_start(self.dot, False, False, 0)
-        self.label = Gtk.Label(label="")
-        self.label.get_style_context().add_class("value")
-        self.box.pack_start(self.label, False, False, 0)
-
-    def set_status(self, text, state="neutral"):
-        self.label.set_text(text)
-        ctx = self.box.get_style_context()
-        for s in ("good", "neutral", "bad"):
-            ctx.remove_class(f"status-{s}")
-        ctx.add_class(f"status-{state}")
-
-
 class QuickPanel:
+    """A floating, rounded sheet on the right side of the screen.
+
+    It sizes itself to its contents (about 560 px tall), so it fits on a 720p
+    screen with room to spare; at 720p the old full-height panel was 856 px
+    tall and its Restart / Shut down buttons were off the bottom of the screen.
+    """
+
+    WIDTH = 360
+
     def __init__(self, kiosk, overlay):
         self.k = kiosk
         self.visible = False
@@ -571,6 +563,7 @@ class QuickPanel:
         self.timer = None
         self.osd_timer = None
         self._leave_id = None
+        self._inside = False
         css = Gtk.CssProvider()
         css.load_from_data(PANEL_CSS)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
@@ -578,178 +571,228 @@ class QuickPanel:
 
         # A thin strip along the right edge: touching it with the mouse opens the panel
         edge = Gtk.EventBox()
+        edge.set_visible_window(False)
         edge.set_size_request(6, -1)
         edge.set_halign(Gtk.Align.END)
         edge.set_valign(Gtk.Align.FILL)
         edge.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
-        edge.connect("enter-notify-event", lambda *a: self.show())
-        edge.connect("motion-notify-event", lambda *a: self.show())
+        edge.connect("enter-notify-event", lambda *a: self.show(from_pointer=True))
+        edge.connect("motion-notify-event", lambda *a: self.show(from_pointer=True))
         overlay.add_overlay(edge)
 
+        # The event box only catches the pointer; it paints nothing itself, so
+        # the page shows through around the sheet's rounded corners and shadow.
         self.panel = Gtk.EventBox()
         self.panel.set_name("jfos-panel")
-        self.panel.set_size_request(380, -1)
+        self.panel.set_visible_window(False)
         self.panel.set_halign(Gtk.Align.END)
-        self.panel.set_valign(Gtk.Align.FILL)
+        self.panel.set_valign(Gtk.Align.CENTER)
         self.panel.set_no_show_all(True)
         self.panel.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self.panel.connect("leave-notify-event", self.on_leave)
         self.panel.connect("enter-notify-event", self.on_enter)
 
-        # A thin violet-to-blue stripe (Jellyfin's own two brand colors) marks
-        # the panel's edge; a flat surface with a subtle border tells the cards
-        # apart from it - flat color reads better than a soft drop shadow on TV.
-        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        stripe = Gtk.Box()
-        stripe.set_size_request(5, -1)
-        stripe.get_style_context().add_class("stripe")
-        outer.pack_start(stripe, False, False, 0)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        box.set_margin_top(22)
-        box.set_margin_bottom(18)
-        box.set_margin_start(18)
-        box.set_margin_end(20)
-        outer.pack_start(box, True, True, 0)
-        self.panel.add(outer)
+        # The CSS margin around the sheet leaves room for its shadow inside the
+        # event box, and puts the sheet 18 px in from the screen edge.
+        sheet = self.sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        sheet.get_style_context().add_class("sheet")
+        sheet.set_size_request(self.WIDTH, -1)
+        sheet.set_margin_top(18)
+        sheet.set_margin_bottom(18)
+        sheet.set_margin_end(18)
+        sheet.set_margin_start(24)
+        self.panel.add(sheet)
 
-        header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        box.pack_start(header, False, False, 0)
-        self.time = self._label(header, "", "time")
-        self.date = self._label(header, "", "date")
+        # Header: clock and date, with a small Jellyfin OS mark on the right
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        when = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.time = self._label(when, "", "time")
+        self.date = self._label(when, "", "date")
+        header.pack_start(when, True, True, 0)
+        mark = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        mark.set_valign(Gtk.Align.START)
+        mark.set_margin_top(10)
+        brand = self._label(mark, "JELLYFIN OS", "brand")
+        brand.set_xalign(1)
+        accent = Gtk.Box()
+        accent.get_style_context().add_class("accent")
+        accent.set_halign(Gtk.Align.END)
+        mark.pack_start(accent, False, False, 0)
+        header.pack_end(mark, False, False, 0)
+        sheet.pack_start(header, False, False, 0)
 
-        # Network: wired/Wi-Fi status above Tailscale status, in one card
-        net_card = self._card(box, spacing=4)
-        self.net_value = self._badge_row(net_card, "Network")
-        self.net_detail = self._label(net_card, "", "dim")
-        self.ts_value = self._badge_row(net_card, "Tailscale", top=10)
-        self.ts_detail = self._label(net_card, "", "dim")
-        self._button(net_card, "Network & Tailscale settings", lambda b: leave("setup:network"), top=10)
+        # Connection status: one row each for the network and Tailscale
+        status = self._group(sheet)
+        self.net_dot, self.net_value = self._status_row(status, "Network")
+        status.pack_start(self._rule(), False, False, 0)
+        self.ts_dot, self.ts_value = self._status_row(status, "Tailscale")
 
-        # Volume: the live level sits in the header, next to the output name
-        vol_card = self._card(box, spacing=4)
-        self.vol_value = self._badge_row(vol_card, "Volume")
-        self.out = self._label(vol_card, "", "dim")
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        row.set_margin_top(10)
-        self._button(row, "\u2212", lambda b: self.volume_step(-5), expand=False, css_class="vol-btn")
+        # Volume: name, output and level on top; - slider + and Mute below
+        vol = self._group(sheet, spacing=8)
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        self._label(names, "Volume", "name")
+        self.out = self._label(names, "", "dim", ellipsize=True)
+        top.pack_start(names, True, True, 0)
+        self.vol_value = Gtk.Label(label="")
+        self.vol_value.set_valign(Gtk.Align.START)
+        self.vol_value.get_style_context().add_class("value")
+        top.pack_end(self.vol_value, False, False, 0)
+        vol.pack_start(top, False, False, 0)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.vol_minus = self._small(row, "\u2212", lambda b: self.volume_step(-5), "round")
         self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
         self.scale.set_draw_value(False)
         self.scale.set_hexpand(True)
+        self.scale.set_valign(Gtk.Align.CENTER)
         self.scale.connect("value-changed", self.on_scale)
         row.pack_start(self.scale, True, True, 0)
-        self._button(row, "+", lambda b: self.volume_step(5), expand=False, css_class="vol-btn")
-        vol_card.pack_start(row, False, False, 0)
-        self.mute_btn = self._button(vol_card, "Mute", lambda b: self.toggle_mute(), top=10)
+        self._small(row, "+", lambda b: self.volume_step(5), "round")
+        self.mute_btn = self._small(row, "Mute", lambda b: self.toggle_mute(), "pill")
+        vol.pack_start(row, False, False, 0)
 
-        # Jellyfin OS: settings and the other quick actions
-        app_card = self._card(box, spacing=8)
-        self._label(app_card, "Jellyfin OS", "head")
-        self.first = self._button(app_card, "Settings", lambda b: leave("setup"), top=4)
-        self._button(app_card, "Bluetooth speakers", lambda b: leave("setup:sound"))
-        self._button(app_card, "Reload Jellyfin", lambda b: (self.hide(), self.k.web.reload()))
+        # Shortcuts: a 2 x 2 grid of tiles with a title and a short description
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+        self.first = self._tile(grid, 0, 0, "Settings", "Server, display, updates", lambda b: leave("setup"))
+        self._tile(grid, 1, 0, "Network", "Wi-Fi, Tailscale", lambda b: leave("setup:network"))
+        self._tile(grid, 0, 1, "Bluetooth", "Speakers", lambda b: leave("setup:sound"))
+        self._tile(grid, 1, 1, "Reload", "Refresh Jellyfin", lambda b: (self.hide(), self.k.web.reload()))
+        sheet.pack_start(grid, False, False, 0)
 
-        divider = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        divider.get_style_context().add_class("divider")
-        box.pack_start(divider, False, False, 2)
-        row3 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
-        self.restart_btn = self._button(row3, "Restart", lambda b: self.confirm(b, "restart", "reboot"),
-                                        danger=True, align=0.5)
-        self.power_btn = self._button(row3, "Shut down", lambda b: self.confirm(b, "shut down", "poweroff"),
-                                      danger=True, align=0.5)
-        box.pack_start(row3, False, False, 0)
+        # Power: quiet outlines that turn red on focus; press twice to confirm
+        power = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+        self.restart_btn = self._power(power, "Restart", "reboot")
+        self.power_btn = self._power(power, "Shut down", "poweroff")
+        sheet.pack_start(power, False, False, 0)
 
-        spacer = Gtk.Box()
-        box.pack_start(spacer, True, True, 0)
-        self._label(box, "F12 or the right edge opens this panel. Esc closes it.", "faint")
+        hint = self._label(sheet, "F12 to open or close  \u00b7  Esc to close", "hint")
+        hint.set_xalign(0.5)
 
-        # Show the whole tree now, but leave the panel itself hidden until show():
-        # the panel has no_show_all set, so win.show_all() leaves it closed.
-        outer.show_all()
+        # Build the whole tree now; the event box (no_show_all) stays hidden until show()
+        sheet.show_all()
         overlay.add_overlay(self.panel)
 
         # Small "Volume 45%" bubble for the keyboard / remote volume keys
         self.osd = Gtk.Label()
         self.osd.set_name("jfos-osd")
-        self.osd.set_halign(Gtk.Align.END)
+        self.osd.set_halign(Gtk.Align.CENTER)
         self.osd.set_valign(Gtk.Align.START)
-        self.osd.set_margin_top(30)
-        self.osd.set_margin_end(30)
+        self.osd.set_margin_top(10)
         self.osd.set_no_show_all(True)
         overlay.add_overlay(self.osd)
 
     # -- building blocks
-    def _label(self, box, text, cls=None, top=0):
+    def _label(self, box, text, cls=None, ellipsize=False):
         lb = Gtk.Label(label=text)
         lb.set_xalign(0)
-        lb.set_line_wrap(True)
-        if cls:
-            lb.get_style_context().add_class(cls)
-        if top:
-            lb.set_margin_top(top)
+        if ellipsize:
+            lb.set_ellipsize(3)            # Pango.EllipsizeMode.END
+        for c in (cls or "").split():
+            lb.get_style_context().add_class(c)
         box.pack_start(lb, False, False, 0)
         return lb
 
-    def _card(self, box, spacing=4):
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
-        card.get_style_context().add_class("card")
-        box.pack_start(card, False, False, 0)
-        return card
+    def _group(self, box, spacing=10):
+        g = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+        g.get_style_context().add_class("group")
+        box.pack_start(g, False, False, 0)
+        return g
 
-    def _badge_row(self, card, title, top=0):
-        """A card row with a title on the left and a live status pill on the right."""
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        if top:
-            row.set_margin_top(top)
-        head = Gtk.Label(label=title)
-        head.set_xalign(0)
-        head.get_style_context().add_class("head")
-        row.pack_start(head, True, True, 0)
-        badge = StatusBadge()
-        row.pack_start(badge.box, False, False, 0)
-        card.pack_start(row, False, False, 0)
-        return badge
+    def _rule(self):
+        r = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        r.get_style_context().add_class("rule")
+        return r
 
-    def _set_status(self, badge, text, state="neutral"):
-        badge.set_status(text, state)
+    def _status_row(self, box, title):
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        dot = Gtk.Box()
+        dot.set_valign(Gtk.Align.CENTER)
+        dot.get_style_context().add_class("dot")
+        row.pack_start(dot, False, False, 0)
+        name = Gtk.Label(label=title)
+        name.get_style_context().add_class("name")
+        row.pack_start(name, False, False, 0)
+        value = Gtk.Label(label="")
+        value.set_xalign(1)
+        value.set_ellipsize(1)             # Pango.EllipsizeMode.START keeps the address
+        value.get_style_context().add_class("value")
+        row.pack_end(value, True, True, 0)
+        box.pack_start(row, False, False, 0)
+        return dot, value
 
-    def _button(self, box, text, cb, expand=True, danger=False, top=0, css_class=None, align=None):
+    def _set_state(self, dot, value, text, state):
+        value.set_text(text)
+        for w in (dot, value):
+            ctx = w.get_style_context()
+            for s in ("good", "bad"):
+                ctx.remove_class(s)
+            if state in ("good", "bad"):
+                ctx.add_class(state)
+
+    def _small(self, box, text, cb, cls):
         b = Gtk.Button(label=text)
-        if expand:
-            b.get_child().set_xalign(0 if align is None else align)
-        if danger:
-            b.get_style_context().add_class("danger")
-        if css_class:
-            b.get_style_context().add_class(css_class)
-        if top:
-            b.set_margin_top(top)
+        b.get_style_context().add_class(cls)
+        b.set_valign(Gtk.Align.CENTER)
         b.connect("clicked", cb)
-        # in a row, buttons share the width; in the column they keep their height
-        grow = expand and box.get_orientation() == Gtk.Orientation.HORIZONTAL
-        box.pack_start(b, grow, grow, 0)
-        b._label = text
+        box.pack_start(b, False, False, 0)
         return b
+
+    def _tile(self, grid, col, row, title, sub, cb):
+        b = Gtk.Button()
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self._label(inner, title, "title")
+        self._label(inner, sub, "sub", ellipsize=True)
+        b.add(inner)
+        b.connect("clicked", cb)
+        grid.attach(b, col, row, 1, 1)
+        return b
+
+    def _power(self, box, text, action):
+        b = Gtk.Button(label=text)
+        b.get_style_context().add_class("power")
+        b._label, b._armed = text, False
+        b.connect("clicked", lambda btn: self.confirm(btn, action))
+        box.pack_start(b, True, True, 0)
+        return b
+
+    # -- remote / keyboard navigation
+    def move_focus(self, direction):
+        """Move between the panel's controls; wrap around instead of leaving it."""
+        if self.sheet.child_focus(direction):
+            return
+        D = Gtk.DirectionType
+        if direction in (D.DOWN, D.TAB_FORWARD):
+            self.vol_minus.grab_focus()
+        elif direction in (D.UP, D.TAB_BACKWARD):
+            self.power_btn.grab_focus()
 
     # -- show / hide
     def toggle(self):
         self.hide() if self.visible else self.show(focus=True)
 
-    def show(self, focus=False):
-        if self.visible:
-            return
+    def _cancel_leave(self):
         if self._leave_id:
             GLib.source_remove(self._leave_id)
             self._leave_id = None
+
+    def show(self, focus=False, from_pointer=False):
+        if self.visible:
+            return
+        self._cancel_leave()
         self.visible = True
+        self._inside = False
         self.panel.show()
         self.refresh()
         self.timer = GLib.timeout_add_seconds(3, self._tick)
         if focus:
             self.first.grab_focus()
+        if from_pointer:
+            # Opened from the screen edge above or below the sheet: close it
+            # again unless the pointer moves onto it.
+            self._leave_id = GLib.timeout_add(1500, self._leave_timeout)
 
     def hide(self):
-        if self._leave_id:
-            GLib.source_remove(self._leave_id)
-            self._leave_id = None
+        self._cancel_leave()
         if not self.visible:
             return
         self.visible = False
@@ -758,40 +801,49 @@ class QuickPanel:
             GLib.source_remove(self.timer)
             self.timer = None
         for b in (self.restart_btn, self.power_btn):
-            b._armed = False
-            b.set_label(b._label)
+            self._disarm(b)
         self.k.web.grab_focus()
 
     def on_leave(self, w, ev):
         if ev.detail == Gdk.NotifyType.INFERIOR:          # moved into a child widget
             return
-        if self._leave_id:
-            GLib.source_remove(self._leave_id)
+        self._inside = False
+        self._cancel_leave()
         self._leave_id = GLib.timeout_add(700, self._leave_timeout)
 
     def on_enter(self, w, ev):
-        if self._leave_id:
-            GLib.source_remove(self._leave_id)
-            self._leave_id = None
+        self._inside = True
+        self._cancel_leave()
 
     def _leave_timeout(self):
         self._leave_id = None
-        if self.visible:
+        if self.visible and not self._inside:
             self.hide()
         return False
 
-    def confirm(self, btn, text, action):
-        if getattr(btn, "_armed", False):
+    def confirm(self, btn, action):
+        if btn._armed:
             leave(action)
             return
+        for b in (self.restart_btn, self.power_btn):
+            self._disarm(b)
         btn._armed = True
+        btn.get_style_context().add_class("armed")
         btn.set_label("Press again")
+        token = object()
+        btn._token = token
 
-        def disarm():
-            btn._armed = False
-            btn.set_label(btn._label)
+        def expire():
+            if getattr(btn, "_token", None) is token:
+                self._disarm(btn)
             return False
-        GLib.timeout_add(4000, disarm)
+        GLib.timeout_add(4000, expire)
+
+    def _disarm(self, btn):
+        btn._token = None
+        btn._armed = False
+        btn.get_style_context().remove_class("armed")
+        btn.set_label(btn._label)
 
     # -- status
     def _tick(self):
@@ -810,27 +862,25 @@ class QuickPanel:
 
     def _apply(self, d):
         label, detail, state = d["net"]
-        self._set_status(self.net_value, label, state)
-        self.net_detail.set_text(detail)
-
+        self._set_state(self.net_dot, self.net_value,
+                        f"{label}  \u00b7  {detail}" if detail else label, state)
         label, detail, state = d["ts"]
-        self._set_status(self.ts_value, label, state)
-        self.ts_detail.set_text(detail)
+        self._set_state(self.ts_dot, self.ts_value,
+                        f"{label}  \u00b7  {detail}" if detail else label, state)
 
         vol, muted = d["vol"]
-        self.out.set_text(d["out"] or "")
+        self.out.set_text(d["out"] or "No sound output found")
         self.updating = True
         if vol is None:
-            self._set_status(self.vol_value, "Unavailable", "neutral")
+            self.vol_value.set_text("Unavailable")
             self.scale.set_sensitive(False)
         else:
             self.scale.set_sensitive(True)
             self.scale.set_value(vol)
-            if muted:
-                self._set_status(self.vol_value, f"Muted ({vol}%)", "neutral")
-            else:
-                self._set_status(self.vol_value, f"{vol}%", "good")
+            self.vol_value.set_text("Muted" if muted else f"{vol}%")
         self.mute_btn.set_label("Unmute" if muted else "Mute")
+        ctx = self.mute_btn.get_style_context()
+        (ctx.add_class if muted else ctx.remove_class)("on")
         self.updating = False
         return False
 
@@ -840,7 +890,7 @@ class QuickPanel:
             return
         v = int(scale.get_value())
         set_volume(v)
-        self._set_status(self.vol_value, f"{v}%", "good")
+        self.vol_value.set_text(f"{v}%")
 
     def volume_step(self, delta):
         vol, muted = get_volume()
@@ -851,7 +901,7 @@ class QuickPanel:
         set_volume(new)
         if muted and delta > 0:
             set_mute(False)
-        self.osd_show(f"Volume {new}%")
+        self.osd_show(f"Volume  {new}%")
         if self.visible:
             GLib.timeout_add(300, lambda: (self.refresh(), False)[1])
 
@@ -925,7 +975,7 @@ class Kiosk:
         self.web.connect("load-failed", self.on_load_failed)
         self.web.connect("create", lambda *a: None)  # no pop-up windows
 
-        win = Gtk.Window(title="Jellyfin")
+        win = self.win = Gtk.Window(title="Jellyfin")
         win.set_decorated(False)
         overlay = Gtk.Overlay()
         overlay.add(self.web)
@@ -998,15 +1048,25 @@ class Kiosk:
         ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(state & Gdk.ModifierType.MOD1_MASK)
         name = (Gdk.keyval_name(event.keyval) or "").lower()
+        if name.startswith("xf86"):      # older GTK names them XF86AudioMute etc.
+            name = name[4:]
+        nav = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
+               "tab": Gtk.DirectionType.TAB_FORWARD, "iso_left_tab": Gtk.DirectionType.TAB_BACKWARD,
+               "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}
+        if self.panel.visible and name in nav and not (ctrl or alt):
+            # Left/Right still move the volume slider when it has focus
+            if not (name in ("left", "right") and self.win.get_focus() is self.panel.scale):
+                self.panel.move_focus(nav[name])
+                return True
         if name == "f12":
             self.panel.toggle()
         elif name == "escape" and self.panel.visible:
             self.panel.hide()
-        elif name == "xf86audioraisevolume":
+        elif name == "audioraisevolume":
             self.panel.volume_step(5)
-        elif name == "xf86audiolowervolume":
+        elif name == "audiolowervolume":
             self.panel.volume_step(-5)
-        elif name == "xf86audiomute":
+        elif name == "audiomute":
             self.panel.toggle_mute()
         elif ctrl and alt and name == "s":
             leave("setup")
